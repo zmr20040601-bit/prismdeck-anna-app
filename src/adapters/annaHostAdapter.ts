@@ -1,0 +1,542 @@
+import type { CitationItem, SlideImageRef } from "../domain/schema/deck";
+import type {
+  EntryPayload,
+  HostPort,
+  ImageCatalogModel,
+  LlmMessage,
+  LlmResult,
+  SharePublication,
+  WebImageSearchResult,
+} from "../ports/hostPort";
+import { createStandaloneHost } from "./standaloneAdapter";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type AnyRuntime = Record<string, any>;
+
+export class HostApiError extends Error {
+  code: string;
+  details?: Record<string, unknown>;
+
+  constructor(code: string, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = "HostApiError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function normalizeError(err: unknown): HostApiError {
+  if (err instanceof HostApiError) return err;
+  if (err && typeof err === "object") {
+    const e = err as Record<string, any>;
+    const code = String(e.code ?? e.name ?? "host_error");
+    const details = (e.details ?? e.data) as Record<string, unknown> | undefined;
+    let msg = String(e.message ?? code);
+    if (code === "APP_QUOTA_EXCEEDED" && details) {
+      msg = `Insufficient CU quota (required: ${details.requiredCu ?? "?"}, remaining: ${details.remainingCu ?? "?"})`;
+    }
+    return new HostApiError(code, msg, details);
+  }
+  return new HostApiError("host_error", String(err));
+}
+
+function unwrapRpc<T>(resp: any): T {
+  if (resp && typeof resp === "object" && "ok" in resp) {
+    if (!resp.ok) {
+      throw normalizeError(resp.error ?? { code: "rpc_failed", message: "RPC failed" });
+    }
+    return resp.result as T;
+  }
+  return resp as T;
+}
+
+function normalizeLocale(raw: unknown): "zh-CN" | "en" {
+  const s = String(raw ?? "").toLowerCase();
+  return s.startsWith("en") ? "en" : "zh-CN";
+}
+
+function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
+  const modelName = String(rawModel.modelName ?? rawModel.model_name ?? "");
+  const displayName = String(rawModel.displayName ?? rawModel.display_name ?? modelName);
+  const sizeInput =
+    rawModel.capabilities?.sizeInput === "size" ||
+    rawModel.capabilities?.sizeInput === "both"
+      ? rawModel.capabilities.sizeInput
+      : "aspect_ratio";
+  const pricing = rawModel.pricing ?? {};
+
+  // Prefer economical defaults when options exist (e.g. gpt-image-2 low=1 CU, nano-banana-2 0.5K=12 CU)
+  if (modelName.includes("gpt-image-2")) {
+    return {
+      modelName,
+      displayName,
+      estimatedCu: Number(pricing.cuBySizeQuality?.["1024x768"]?.low ?? 1),
+      sizeInput: "size",
+      defaultParams: { size: "1024x768", quality: "low" },
+    };
+  }
+  if (modelName.includes("nano-banana")) {
+    return {
+      modelName,
+      displayName,
+      estimatedCu: Number(pricing.cuByResolution?.["0.5K"] ?? 12),
+      sizeInput: "aspect_ratio",
+      defaultParams: { aspect_ratio: "16:9", resolution: "0.5K" },
+    };
+  }
+  return {
+    modelName,
+    displayName,
+    estimatedCu: Number(pricing.cuPerImage ?? 14),
+    sizeInput,
+    defaultParams: sizeInput === "size" ? { size: "1024x768" } : { aspect_ratio: "16:9" },
+  };
+}
+
+export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
+  const initialTheme: "light" | "dark" = runtime.theme === "dark" ? "dark" : "light";
+  const initialLocale = normalizeLocale(runtime.locale ?? (typeof navigator !== "undefined" ? navigator.language : "zh-CN"));
+
+  const uploadFileBytes = async (
+    path: string,
+    bytes: Uint8Array,
+    contentType: string,
+  ): Promise<{ path: string; etag: string; sizeBytes: number }> => {
+    try {
+      const initRes = unwrapRpc<any>(
+        await runtime.files.upload_init({
+          path,
+          content_type: contentType,
+          size: bytes.byteLength,
+        }),
+      );
+      const putUrl: string = initRes.put_url;
+      const headers: Record<string, string> = {
+        ...(initRes.headers ?? {}),
+        "Content-Type": contentType,
+      };
+      const putResp = await fetch(putUrl, {
+        method: "PUT",
+        headers,
+        body: bytes as unknown as BodyInit,
+      });
+      if (!putResp.ok) {
+        throw new HostApiError("upload_put_failed", `R2 PUT failed (${putResp.status})`);
+      }
+      const etag = putResp.headers.get("etag") ?? undefined;
+      const fin = unwrapRpc<any>(
+        await runtime.files.upload_finalize({
+          path,
+          etag,
+          size: bytes.byteLength,
+        }),
+      );
+      return {
+        path: fin.path ?? path,
+        etag: fin.etag ?? etag ?? "",
+        sizeBytes: fin.size_bytes ?? bytes.byteLength,
+      };
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  };
+
+  return {
+    isConnectedToAnna: true,
+    theme: initialTheme,
+    locale: initialLocale,
+    initialEntryPayload:
+      runtime.entryPayload && typeof runtime.entryPayload === "object"
+        ? (runtime.entryPayload as EntryPayload)
+        : null,
+
+    onThemeChange(cb) {
+      if (typeof runtime.onThemeChange === "function") {
+        return runtime.onThemeChange((ev: { theme?: string }) => {
+          cb(ev?.theme === "dark" ? "dark" : "light");
+        });
+      }
+      return () => {};
+    },
+
+    onLocaleChange(cb) {
+      if (typeof runtime.onLocaleChange === "function") {
+        return runtime.onLocaleChange((ev: { lang?: string }) => {
+          cb(normalizeLocale(ev?.lang));
+        });
+      }
+      return () => {};
+    },
+
+    onEntryPayload(cb) {
+      if (typeof runtime.on === "function") {
+        return runtime.on("entry_payload", (payload: unknown) => {
+          if (payload && typeof payload === "object") {
+            cb(payload as EntryPayload);
+          }
+        });
+      }
+      return () => {};
+    },
+
+    async setWindowTitle(title) {
+      try {
+        await runtime.window?.set_title?.({ title: title.slice(0, 120) });
+      } catch {
+        // non-fatal chrome update
+      }
+    },
+
+    async llmComplete({ systemPrompt, messages, maxTokens = 2048, temperature = 0.4 }) {
+      try {
+        const res = unwrapRpc<any>(
+          await runtime.llm.complete({
+            systemPrompt,
+            messages: messages.map((m: LlmMessage) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            maxTokens,
+            temperature,
+            thinking: false,
+          }),
+        );
+        return {
+          text: String(res.content?.text ?? ""),
+          model: String(res.model ?? "anna-llm"),
+          stopReason: String(res.stopReason ?? "endTurn"),
+          inputTokens: Number(res.usage?.inputTokens ?? 0),
+          outputTokens: Number(res.usage?.outputTokens ?? 0),
+          quotaConsumed: Number(res._meta?.quotaConsumed ?? 0),
+        };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async llmStream({ systemPrompt, messages, maxTokens = 10000, temperature = 0.4 }, onToken) {
+      try {
+        if (typeof runtime.llm?.stream !== "function") {
+          const fallback = await this.llmComplete({
+            systemPrompt,
+            messages,
+            maxTokens: Math.min(8192, maxTokens),
+            temperature,
+          });
+          onToken(fallback.text);
+          return fallback;
+        }
+        const stream = await runtime.llm.stream({
+          systemPrompt,
+          messages,
+          maxTokens,
+          temperature,
+          thinking: false,
+        });
+        let accumulated = "";
+        let finalMeta: LlmResult = {
+          text: "",
+          model: "anna-llm",
+          stopReason: "endTurn",
+          inputTokens: 0,
+          outputTokens: 0,
+          quotaConsumed: 0,
+        };
+        for await (const rawFrame of stream) {
+          const frame = rawFrame?.payload ?? rawFrame;
+          if (frame?.event === "model_token" && typeof frame.text === "string") {
+            accumulated += frame.text;
+            onToken(frame.text);
+          } else if (frame?.event === "complete") {
+            const finalText =
+              typeof frame.content?.text === "string" && frame.content.text.length > 0
+                ? frame.content.text
+                : accumulated;
+            finalMeta = {
+              text: finalText,
+              model: String(frame.model ?? "anna-llm"),
+              stopReason: String(frame.stopReason ?? "endTurn"),
+              inputTokens: Number(frame.usage?.inputTokens ?? 0),
+              outputTokens: Number(frame.usage?.outputTokens ?? 0),
+              quotaConsumed: Number(frame._meta?.quotaConsumed ?? 0),
+            };
+          }
+        }
+        if (!finalMeta.text) finalMeta.text = accumulated;
+        return finalMeta;
+      } catch (err) {
+        const norm = normalizeError(err);
+        // Feature-detect older hosts without llm.stream (-32601 / not_implemented)
+        if (norm.code === "-32601" || norm.code === "not_implemented") {
+          const fallback = await this.llmComplete({
+            systemPrompt,
+            messages,
+            maxTokens: Math.min(8192, maxTokens),
+            temperature,
+          });
+          onToken(fallback.text);
+          return fallback;
+        }
+        throw norm;
+      }
+    },
+
+    async getImageCatalog() {
+      try {
+        const res = unwrapRpc<any>(
+          await runtime.llm.catalog({ serviceType: "image_gen" }),
+        );
+        const models: ImageCatalogModel[] = Array.isArray(res?.models)
+          ? res.models
+              .map(parseLowestCostImageModel)
+              .sort((a: ImageCatalogModel, b: ImageCatalogModel) => a.estimatedCu - b.estimatedCu)
+          : [];
+        const remainingCu =
+          typeof res?.quota?.remainingCU === "number" ? res.quota.remainingCU : null;
+        return { models, remainingCu };
+      } catch {
+        return { models: [], remainingCu: null };
+      }
+    },
+
+    async webSearch(query, maxResults = 6) {
+      try {
+        const res = unwrapRpc<any>(
+          await runtime.web.search({
+            query,
+            max_results: maxResults,
+            search_depth: "basic",
+          }),
+        );
+        const results: any[] = Array.isArray(res?.results) ? res.results : [];
+        const citations: CitationItem[] = results.map((r, i) => ({
+          id: `W${i + 1}`,
+          sourceType: "web",
+          title: String(r.title ?? r.site ?? "Web Source"),
+          excerpt: String(r.snippet ?? ""),
+          url: r.url ? String(r.url) : undefined,
+        }));
+        return {
+          citations,
+          quotaConsumed: Number(res?.quota_consumed ?? 0),
+        };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async webImageSearch(query, maxResults = 8) {
+      try {
+        const fn = runtime.web.imageSearch ?? runtime.web.image_search;
+        const res = unwrapRpc<any>(
+          await fn.call(runtime.web, {
+            query,
+            max_results: maxResults,
+            aspect: "wide",
+          }),
+        );
+        const results: WebImageSearchResult[] = (res?.results ?? []).map((r: any) => ({
+          imageUrl: String(r.image_url ?? ""),
+          thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : undefined,
+          sourceUrl: String(r.source_url ?? ""),
+          title: r.title ? String(r.title) : undefined,
+        }));
+        return { results, quotaConsumed: Number(res?.quota_consumed ?? 0) };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async webImageFetch(url) {
+      try {
+        const fn = runtime.web.imageFetch ?? runtime.web.image_fetch;
+        const res = unwrapRpc<any>(
+          await fn.call(runtime.web, { url, purpose: "slide_visual" }),
+        );
+        const image: SlideImageRef = {
+          source: "web",
+          apsPath: String(res.path),
+          attribution: res.source_url ? String(res.source_url) : url,
+        };
+        return {
+          image,
+          previewUrl: String(res.get_url),
+          quotaConsumed: Number(res.quota_consumed ?? 1),
+        };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async generateSlideImage({ deckId, slideId, prompt, model }) {
+      try {
+        const reqArgs: Record<string, unknown> = {
+          prompt,
+          n: 1,
+          ...(model ? { model: model.modelName, ...model.defaultParams } : { size: "1024x768" }),
+        };
+        const res = unwrapRpc<any>(await runtime.image.generate(reqArgs));
+        const first = res?.images?.[0];
+        if (!first?.url) {
+          throw new HostApiError("image_empty", "Image generator returned no image");
+        }
+        const transientUrl = String(first.url);
+        const r2Key = first.r2_key ? String(first.r2_key) : undefined;
+        const quotaConsumed = Number(res.quota_used ?? res.usage?.quotaConsumed ?? model?.estimatedCu ?? 0);
+
+        // Persist immediately to durable APS files.* so decks never break after 7-day transient TTL
+        try {
+          const resp = await fetch(transientUrl);
+          if (resp.ok) {
+            const mime = resp.headers.get("content-type") || "image/png";
+            const ext = mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : "png";
+            const bytes = new Uint8Array(await resp.arrayBuffer());
+            const apsPath = `assets/${deckId}/${slideId}.${ext}`;
+            await uploadFileBytes(apsPath, bytes, mime);
+            const signed = unwrapRpc<any>(await runtime.files.download_url({ path: apsPath }));
+            return {
+              image: { source: "ai", apsPath, r2Key, caption: prompt.slice(0, 60) },
+              previewUrl: String(signed?.get_url ?? transientUrl),
+              quotaConsumed,
+            };
+          }
+        } catch {
+          // Graceful fallback to r2Key + free image.resign
+        }
+
+        return {
+          image: { source: "ai", r2Key, url: transientUrl, caption: prompt.slice(0, 60) },
+          previewUrl: transientUrl,
+          quotaConsumed,
+        };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async resolveImagePreviewUrl(image) {
+      if (image.apsPath) {
+        try {
+          const res = unwrapRpc<any>(
+            await runtime.files.download_url({ path: image.apsPath }),
+          );
+          if (res?.get_url) return String(res.get_url);
+        } catch {
+          // fallback below
+        }
+      }
+      if (image.r2Key && typeof runtime.image?.resign === "function") {
+        try {
+          const res = unwrapRpc<any>(await runtime.image.resign({ r2Keys: [image.r2Key] }));
+          const url = res?.urls?.[0]?.url;
+          if (url) return String(url);
+        } catch {
+          // fallback below
+        }
+      }
+      return image.url ?? null;
+    },
+
+    async storageGet<T>(key: string) {
+      try {
+        const res = unwrapRpc<any>(await runtime.storage.get({ key }));
+        if (res && res.exists === false) return null;
+        return (res?.value ?? null) as T | null;
+      } catch (err) {
+        const norm = normalizeError(err);
+        if (norm.code === "not_found") return null;
+        throw norm;
+      }
+    },
+
+    async storageSet(key, value) {
+      try {
+        unwrapRpc(await runtime.storage.set({ key, value }));
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async storageDelete(key) {
+      try {
+        unwrapRpc(await runtime.storage.delete({ key }));
+      } catch (err) {
+        const norm = normalizeError(err);
+        if (norm.code === "not_found") return;
+        throw norm;
+      }
+    },
+
+    uploadFileBytes,
+
+    async downloadFile(path, filename, fallbackBytes) {
+      try {
+        if (typeof runtime.files?.download === "function") {
+          unwrapRpc(await runtime.files.download({ path, filename }));
+          return;
+        }
+      } catch {
+        // Fallback for local harness builds where files.download isn't wired
+      }
+      if (fallbackBytes && typeof document !== "undefined") {
+        const blob = new Blob([fallbackBytes as unknown as BlobPart]);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+    },
+
+    async sharePublish({ paths, entry, title, description, thumbnailPath, pubId }) {
+      try {
+        const res = unwrapRpc<any>(
+          await runtime.share.publish({
+            paths,
+            entry,
+            title,
+            description,
+            thumbnail_path: thumbnailPath,
+            pub_id: pubId,
+          }),
+        );
+        return {
+          pubId: String(res.pub_id),
+          url: String(res.url),
+          version: Number(res.version ?? 1),
+          entry: String(res.entry ?? entry),
+          title: res.title ? String(res.title) : title,
+        } satisfies SharePublication;
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async shareRevoke(pubId) {
+      try {
+        unwrapRpc(await runtime.share.revoke({ pub_id: pubId }));
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+  };
+}
+
+export async function connectHost(): Promise<HostPort> {
+  try {
+    const sdkPath = "/static/anna-apps/_sdk/latest/index.js";
+    const mod = (await import(/* @vite-ignore */ sdkPath)) as {
+      AnnaAppRuntime?: { connect: () => Promise<AnyRuntime> };
+    };
+    if (mod?.AnnaAppRuntime?.connect) {
+      const runtime = await mod.AnnaAppRuntime.connect();
+      return createAnnaHostAdapter(runtime);
+    }
+  } catch {
+    // Running standalone via raw Vite dev or Vitest
+  }
+  return createStandaloneHost();
+}
