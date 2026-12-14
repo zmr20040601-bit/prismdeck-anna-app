@@ -11,7 +11,7 @@ describe("PrismDeck UI handoff & zero-CU demo flow", () => {
 
     render(<App initialHost={host} />);
 
-    const demoBtn = await screen.findByRole("button", { name: /Load Interactive Demo/i });
+    const demoBtn = await screen.findByRole("button", { name: /Open Sample Deck/i });
     fireEvent.click(demoBtn);
 
     // Demo slide 1 title renders on canvas without calling LLM

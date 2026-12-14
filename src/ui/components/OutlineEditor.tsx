@@ -1,7 +1,8 @@
 import React from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { ALL_LAYOUTS, type DeckOutline, type LayoutType } from "../../domain/schema/deck";
 import { LAYOUT_LABELS, getStrings, type UiLocale } from "../i18n/strings";
+import { CirArrowUpRight, DraftingStatusPill } from "./CirrusPrimitives";
 
 interface OutlineEditorProps {
   locale: UiLocale;
@@ -17,7 +18,6 @@ interface OutlineEditorProps {
 export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   locale,
   outline,
-  step1Cu,
   isGenerating,
   errorMessage,
   onChange,
@@ -25,6 +25,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   onConfirm,
 }) => {
   const t = getStrings(locale);
+  const isEn = locale === "en";
 
   const updateSlide = (idx: number, patch: Partial<DeckOutline["slides"][number]>) => {
     const nextSlides = outline.slides.map((s, i) => (i === idx ? { ...s, ...patch } : s));
@@ -61,7 +62,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
         {
           index: outline.slides.length + 1,
           layout: "bullets",
-          title: locale === "en" ? "New claim-first takeaway" : "新增核心结论页",
+          title: isEn ? "New slide headline" : "新增页面标题",
           summary: "",
           includeChart: false,
           citationIds: [],
@@ -71,45 +72,40 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   };
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-5 px-6 py-7">
-      <div className="flex items-center justify-between gap-3">
+    <div className="mx-auto flex max-w-4xl flex-col gap-5 px-6 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <button
             type="button"
             onClick={onBack}
-            className="mb-1 inline-flex cursor-pointer items-center gap-1 text-xs hover:underline"
-            style={{ color: "var(--ink-muted)" }}
+            className="cir-btn-ghost mb-3"
+            style={{ height: 32, padding: "0 12px" }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {t.backHome}
+            <span>{t.backHome}</span>
           </button>
-          <h1 className="m-0 text-lg font-bold">{t.outlineHeading}</h1>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--ink-muted)" }}>
+          <h1 className="m-0 text-xl font-semibold tracking-tight">{t.outlineHeading}</h1>
+          <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
             {t.outlineSub}
           </p>
         </div>
 
-        <div
-          className="rounded-full border px-3 py-1 text-xs"
-          style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
-        >
-          Step 1: <strong>{step1Cu} CU</strong>
-        </div>
+        {isGenerating && <DraftingStatusPill label={t.generatingDeck} />}
       </div>
 
       {/* Narrative Arc & Deck Title */}
-      <div
-        className="rounded-xl border p-4"
-        style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
-      >
+      <div className="cir-card p-5">
         <input
           value={outline.title}
           onChange={(e) => onChange({ ...outline, title: e.target.value })}
-          className="w-full bg-transparent text-base font-bold outline-none"
+          className="w-full bg-transparent text-[17px] font-semibold tracking-tight outline-none"
         />
-        <div className="mt-2 flex items-start gap-2 text-xs" style={{ color: "var(--ink-secondary)" }}>
-          <span className="shrink-0 font-semibold" style={{ color: "var(--brand)" }}>
-            {t.narrativeArc}:
+        <div
+          className="mt-2 flex items-start gap-2 text-[12.5px] leading-relaxed"
+          style={{ color: "var(--ink-secondary)" }}
+        >
+          <span className="shrink-0 font-semibold" style={{ color: "var(--signal)" }}>
+            {t.narrativeArc}：
           </span>
           <span>{outline.narrativeArc || outline.subtitle}</span>
         </div>
@@ -118,14 +114,10 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
       {/* Editable Slide Cards */}
       <div className="flex flex-col gap-2.5">
         {outline.slides.map((s, idx) => (
-          <div
-            key={idx}
-            className="flex flex-wrap items-start gap-3 rounded-xl border p-3.5"
-            style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
-          >
+          <div key={idx} className="cir-card flex flex-wrap items-start gap-3.5 p-4">
             <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold"
-              style={{ background: "var(--surface-2)", color: "var(--ink-secondary)" }}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+              style={{ background: "var(--surface-2)", color: "var(--ink-primary)" }}
             >
               {idx + 1}
             </span>
@@ -134,22 +126,22 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
               <input
                 value={s.title}
                 onChange={(e) => updateSlide(idx, { title: e.target.value })}
-                className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold outline-none focus:border-blue-500"
+                className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[14px] font-semibold outline-none focus:border-[var(--signal)]"
               />
               <input
                 value={s.summary}
                 onChange={(e) => updateSlide(idx, { summary: e.target.value })}
-                placeholder="Key evidence / talking points…"
-                className="mt-1 w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs outline-none focus:border-blue-500"
+                placeholder={isEn ? "Key points or supporting data…" : "本页关键论据或数据要点…"}
+                className="mt-1 w-full rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[12.5px] outline-none focus:border-[var(--signal)]"
                 style={{ color: "var(--ink-muted)" }}
               />
               {s.citationIds.length > 0 && (
-                <div className="mt-1 flex gap-1">
+                <div className="mt-1.5 flex gap-1.5 px-1.5">
                   {s.citationIds.map((cid) => (
                     <span
                       key={cid}
-                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                      style={{ background: "var(--brand-soft)", color: "var(--brand)" }}
+                      className="rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                      style={{ background: "var(--signal-soft)", color: "var(--signal)" }}
                     >
                       [{cid}]
                     </span>
@@ -158,7 +150,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <select
                 value={s.layout}
                 onChange={(e) =>
@@ -167,7 +159,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
                     includeChart: e.target.value === "chart",
                   })
                 }
-                className="rounded-lg border px-2 py-1 text-xs"
+                className="cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium outline-none"
                 style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
               >
                 {ALL_LAYOUTS.map((l) => (
@@ -181,7 +173,8 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
                 type="button"
                 onClick={() => moveSlide(idx, -1)}
                 disabled={idx === 0}
-                className="rounded p-1.5 opacity-70 hover:opacity-100 disabled:opacity-25"
+                className="cursor-pointer rounded-full p-1.5 opacity-65 transition hover:bg-black/5 hover:opacity-100 disabled:opacity-25"
+                title={isEn ? "Move up" : "上移"}
               >
                 <ArrowUp className="h-3.5 w-3.5" />
               </button>
@@ -189,7 +182,8 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
                 type="button"
                 onClick={() => moveSlide(idx, 1)}
                 disabled={idx === outline.slides.length - 1}
-                className="rounded p-1.5 opacity-70 hover:opacity-100 disabled:opacity-25"
+                className="cursor-pointer rounded-full p-1.5 opacity-65 transition hover:bg-black/5 hover:opacity-100 disabled:opacity-25"
+                title={isEn ? "Move down" : "下移"}
               >
                 <ArrowDown className="h-3.5 w-3.5" />
               </button>
@@ -197,7 +191,8 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
                 type="button"
                 onClick={() => removeSlide(idx)}
                 disabled={outline.slides.length <= 2}
-                className="rounded p-1.5 opacity-70 hover:opacity-100 disabled:opacity-25"
+                className="cursor-pointer rounded-full p-1.5 opacity-65 transition hover:bg-black/5 hover:text-red-500 hover:opacity-100 disabled:opacity-25"
+                title={isEn ? "Remove slide" : "删除"}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -208,7 +203,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
 
       {errorMessage && (
         <div
-          className="rounded-xl border px-4 py-2.5 text-xs"
+          className="rounded-2xl border px-4 py-3 text-xs"
           style={{
             background: "var(--surface-1)",
             borderColor: "var(--danger)",
@@ -221,25 +216,19 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
 
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-        <button
-          type="button"
-          onClick={addSlide}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition hover:opacity-90"
-          style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
-        >
+        <button type="button" onClick={addSlide} className="cir-btn-ghost">
           <Plus className="h-3.5 w-3.5" />
-          {t.addSlide}
+          <span>{t.addSlide}</span>
         </button>
 
         <button
           type="button"
           disabled={isGenerating}
           onClick={onConfirm}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition disabled:opacity-50"
-          style={{ background: "var(--brand)" }}
+          className="cir-btn"
         >
-          <Sparkles className="h-4 w-4" />
-          {isGenerating ? t.generatingDeck : t.confirmGenerate}
+          <span>{isGenerating ? t.generatingDeck : t.confirmGenerate}</span>
+          <CirArrowUpRight />
         </button>
       </div>
     </div>

@@ -569,16 +569,17 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Non-destructive host handoff banner */}
+      {/* Non-destructive host handoff floating notification card */}
       {handoffText && (
         <div
-          className="flex items-center justify-between gap-3 border-b px-4 py-2 text-xs"
-          style={{ background: "var(--brand-soft)", borderColor: "var(--border-strong)" }}
+          className="flex items-center justify-between gap-3 border-b px-5 py-2.5 text-xs"
+          style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
         >
-          <span>
-            {t.handoffBanner} <strong>{handoffText}</strong>
+          <span className="truncate">
+            <span style={{ color: "var(--ink-muted)" }}>{t.handoffBanner}</span>{" "}
+            <strong>{handoffText}</strong>
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -587,16 +588,16 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
                 setPendingOutline(null);
                 store.setDeckState(null);
               }}
-              className="cursor-pointer rounded px-2.5 py-1 font-semibold text-white"
-              style={{ background: "var(--brand)" }}
+              className="cir-btn cir-btn-sm"
+              style={{ height: 30, padding: "0 13px", fontSize: 12 }}
             >
               {t.handoffStartNew}
             </button>
             <button
               type="button"
               onClick={() => setHandoffBanner(null)}
-              className="cursor-pointer rounded border px-2.5 py-1"
-              style={{ borderColor: "var(--border-strong)" }}
+              className="cir-btn-ghost"
+              style={{ height: 30, padding: "0 12px", fontSize: 12 }}
             >
               {t.dismiss}
             </button>

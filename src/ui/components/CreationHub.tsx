@@ -1,9 +1,8 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   FileText,
   FolderOpen,
-  Globe,
   Image as ImageIcon,
   Layers,
   Moon,
@@ -12,14 +11,16 @@ import {
   Plus,
   RectangleHorizontal,
   RectangleVertical,
-  Sparkles,
+  SlidersHorizontal,
   Sun,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import type {
   AspectRatio,
   CitationItem,
+  Deck,
   DeckLanguage,
   DeckMeta,
   DensityMode,
@@ -31,6 +32,7 @@ import {
   SHOWCASE_ITEMS,
   createShowcaseDeck,
   type ShowcaseId,
+  type ShowcaseMeta,
 } from "../../domain/demo/demoDeck";
 import {
   extractDominantHexFromImage,
@@ -43,6 +45,7 @@ import {
   type UiLocale,
 } from "../i18n/strings";
 import { SlideCanvas } from "./SlideCanvas";
+import { CirArrowUpRight, DraftingStatusPill, PrismMark } from "./CirrusPrimitives";
 
 export interface CreationRequest {
   topic: string;
@@ -76,27 +79,105 @@ interface CreationHubProps {
   onDeleteDeck: (id: string) => void;
 }
 
-const PrismMark: React.FC<{ size?: number }> = ({ size = 28 }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 36 36"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    aria-hidden="true"
-  >
-    <defs>
-      <linearGradient id="pdPrismGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#4F46E5" />
-        <stop offset="55%" stopColor="#7C3AED" />
-        <stop offset="100%" stopColor="#EC4899" />
-      </linearGradient>
-    </defs>
-    <rect width="36" height="36" rx="10" fill="url(#pdPrismGrad)" />
-    <path d="M18 7.5L28 25.5H8L18 7.5Z" fill="#FFFFFF" fillOpacity="0.95" />
-    <path d="M18 7.5L28 25.5H18V7.5Z" fill="#C7D2FE" fillOpacity="0.6" />
-  </svg>
-);
+const ShowcaseCard: React.FC<{
+  item: ShowcaseMeta;
+  deck: Deck;
+  theme: ThemeConfig;
+  cardIndex: number;
+  isEn: boolean;
+  slidesUnit: string;
+  onSelect: () => void;
+}> = ({ item, deck, theme, cardIndex, isEn, slidesUnit, onSelect }) => {
+  const [slideIdx, setSlideIdx] = useState(() =>
+    deck.slides.length > 1 ? [1, 2, 1, 1, 1][cardIndex] % deck.slides.length : 0,
+  );
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused || deck.slides.length <= 1) return;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    let intervalId: number | undefined;
+    const startTimeout = window.setTimeout(() => {
+      intervalId = window.setInterval(() => {
+        setSlideIdx((prev) => (prev + 1) % deck.slides.length);
+      }, 3100);
+    }, cardIndex * 580);
+
+    return () => {
+      window.clearTimeout(startTimeout);
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+    };
+  }, [paused, deck.slides.length, cardIndex]);
+
+  const activeSlide = deck.slides[slideIdx] ?? deck.slides[0];
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      className="cir-card pd-lift group flex cursor-pointer flex-col overflow-hidden p-2 text-left"
+    >
+      <div className="relative w-full overflow-hidden rounded-[10px]">
+        <div key={activeSlide.id} className="pd-showcase-swap pointer-events-none">
+          <SlideCanvas
+            slide={activeSlide}
+            theme={theme}
+            density={deck.density}
+            slideNumber={slideIdx + 1}
+            interactive={false}
+          />
+        </div>
+
+        {/* Subtle bottom pill progress indicator */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 flex items-center justify-center">
+          <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 backdrop-blur-sm">
+            {deck.slides.slice(0, 7).map((s, idx) => (
+              <span
+                key={s.id}
+                className="h-1 rounded-full transition-all duration-300"
+                style={{
+                  width: idx === slideIdx ? 12 : 4,
+                  background: idx === slideIdx ? "#ffffff" : "rgba(255,255,255,0.45)",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Hover preview CTA pill */}
+        <div className="pointer-events-none absolute right-2 top-2 translate-y-1 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium shadow-sm"
+            style={{ background: "var(--brand)", color: "var(--brand-fg)" }}
+          >
+            {isEn ? "Open" : "打开"}
+            <CirArrowUpRight className="h-3 w-3" />
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex items-baseline justify-between gap-1 px-1 pb-0.5">
+        <span className="truncate text-[13px] font-semibold tracking-tight">
+          {isEn ? item.labelEn : item.labelZh}
+        </span>
+        <span className="shrink-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+          {deck.slides.length} {slidesUnit}
+        </span>
+      </div>
+    </button>
+  );
+};
 
 export const CreationHub: React.FC<CreationHubProps> = ({
   locale,
@@ -125,10 +206,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const [scenario, setScenario] = useState<ScenarioType>("executive");
   const [density, setDensity] = useState<DensityMode>("presenting");
   const [language, setLanguage] = useState<DeckLanguage>("auto");
-  const [themeId, setThemeId] = useState("aurora-studio");
+  const [themeId, setThemeId] = useState("swiss-editorial");
   const [themeFilter, setThemeFilter] = useState<"all" | "light" | "dark">("all");
   const [customTheme, setCustomTheme] = useState<ThemeConfig | undefined>(undefined);
   const [useWebSearch, setUseWebSearch] = useState(false);
+  const [showPrefs, setShowPrefs] = useState(false);
   const [uploadedSources, setUploadedSources] = useState<CitationItem[]>([]);
   const [uploadedFileNames, setUploadedFileNames] = useState<string[]>([]);
   const [parseWarning, setParseWarning] = useState<string | null>(null);
@@ -136,7 +218,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (initialTopic) setTopic(initialTopic);
   }, [initialTopic, prefillNonce]);
 
@@ -209,29 +291,52 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   const canSubmit = (topic.trim().length > 0 || uploadedSources.length > 0) && !isGenerating;
 
+  const submitOutline = () => {
+    if (!canSubmit) return;
+    onGenerateOutline({
+      topic: topic.trim() || uploadedFileNames.join(", "),
+      slideCount,
+      scenario,
+      density,
+      aspectRatio,
+      language,
+      themeId,
+      customTheme,
+      useWebSearch,
+      uploadedSources,
+    });
+  };
+
+  const prefSummary = `${slideCount} ${t.slidesUnit} · ${SCENARIO_LABELS[locale][scenario]} · ${DENSITY_LABELS[locale][density]}`;
+
   return (
     <div className="flex h-full overflow-hidden">
-      {/* Left Navigation Sidebar */}
+      {/* Left Navigation Rail */}
       <aside
         className="flex w-48 shrink-0 flex-col border-r xl:w-56"
         style={{ background: "var(--sidebar-bg)", borderColor: "var(--border-subtle)" }}
       >
         <div className="flex items-center gap-2.5 px-4 py-4">
-          <PrismMark size={28} />
-          <span className="text-[15px] font-bold tracking-tight">PrismDeck</span>
+          <PrismMark size={30} />
+          <div className="min-w-0">
+            <div className="truncate text-[14.5px] font-semibold tracking-tight">PrismDeck</div>
+            <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+              {isEn ? "Slide Studio" : "棱镜演示工作台"}
+            </div>
+          </div>
         </div>
 
-        <nav className="flex flex-col gap-1 px-2.5 text-[13px]">
+        <nav className="flex flex-col gap-1 px-3 text-[13px]">
           <button
             type="button"
             onClick={() => setNavView("create")}
-            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 font-medium transition"
+            className="flex cursor-pointer items-center gap-2.5 rounded-full px-3.5 py-2 font-medium transition"
             style={{
-              background: navView === "create" ? "var(--brand-soft)" : "transparent",
-              color: navView === "create" ? "var(--brand)" : "var(--ink-secondary)",
+              background: navView === "create" ? "var(--brand)" : "transparent",
+              color: navView === "create" ? "var(--brand-fg)" : "var(--ink-secondary)",
             }}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>{isEn ? "New Deck" : "新建演示"}</span>
           </button>
 
@@ -241,80 +346,80 @@ export const CreationHub: React.FC<CreationHubProps> = ({
               setNavView("create");
               fileInputRef.current?.click();
             }}
-            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 font-medium transition hover:opacity-80"
+            className="flex cursor-pointer items-center gap-2.5 rounded-full px-3.5 py-2 font-medium transition hover:bg-black/[0.04]"
             style={{ color: "var(--ink-secondary)" }}
           >
-            <Upload className="h-4 w-4" />
-            <span>{isEn ? "Import PPT / Doc" : "导入 PPT / 文档"}</span>
+            <Upload className="h-4 w-4 shrink-0" />
+            <span>{isEn ? "Import File" : "导入文档 / PPT"}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onCreateBlank(aspectRatio, themeId)}
-            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 font-medium transition hover:opacity-80"
+            className="flex cursor-pointer items-center gap-2.5 rounded-full px-3.5 py-2 font-medium transition hover:bg-black/[0.04]"
             style={{ color: "var(--ink-secondary)" }}
           >
-            <PenTool className="h-4 w-4" />
-            <span>{isEn ? "Blank Canvas" : "手动创建"}</span>
+            <PenTool className="h-4 w-4 shrink-0" />
+            <span>{isEn ? "Blank Canvas" : "空白画布"}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setNavView("decks")}
-            className="flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 font-medium transition"
+            className="flex cursor-pointer items-center justify-between rounded-full px-3.5 py-2 font-medium transition"
             style={{
-              background: navView === "decks" ? "var(--brand-soft)" : "transparent",
-              color: navView === "decks" ? "var(--brand)" : "var(--ink-secondary)",
+              background: navView === "decks" ? "var(--brand)" : "transparent",
+              color: navView === "decks" ? "var(--brand-fg)" : "var(--ink-secondary)",
             }}
           >
             <span className="flex items-center gap-2.5">
-              <FolderOpen className="h-4 w-4" />
+              <FolderOpen className="h-4 w-4 shrink-0" />
               <span>{isEn ? "My Decks" : "我的作品"}</span>
             </span>
             {recentDecks.length > 0 && (
-              <span className="text-[11px] opacity-65">{recentDecks.length}</span>
+              <span className="text-[11px] opacity-70">{recentDecks.length}</span>
             )}
           </button>
 
           <button
             type="button"
             onClick={() => setNavView("assets")}
-            className="flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 font-medium transition"
+            className="flex cursor-pointer items-center justify-between rounded-full px-3.5 py-2 font-medium transition"
             style={{
-              background: navView === "assets" ? "var(--brand-soft)" : "transparent",
-              color: navView === "assets" ? "var(--brand)" : "var(--ink-secondary)",
+              background: navView === "assets" ? "var(--brand)" : "transparent",
+              color: navView === "assets" ? "var(--brand-fg)" : "var(--ink-secondary)",
             }}
           >
             <span className="flex items-center gap-2.5">
-              <ImageIcon className="h-4 w-4" />
-              <span>{isEn ? "Source Library" : "我的素材"}</span>
+              <ImageIcon className="h-4 w-4 shrink-0" />
+              <span>{isEn ? "Sources" : "参考素材"}</span>
             </span>
             {uploadedSources.length > 0 && (
-              <span className="text-[11px] opacity-65">{uploadedSources.length}</span>
+              <span className="text-[11px] opacity-70">{uploadedSources.length}</span>
             )}
           </button>
         </nav>
 
-        {/* Recent Works quick list inside sidebar */}
+        {/* Recent Works inside sidebar */}
         <div
-          className="mt-4 flex-1 overflow-y-auto border-t px-3.5 py-3"
+          className="mt-4 flex-1 overflow-y-auto border-t px-4 py-3.5"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          <div className="mb-2 text-[12px] font-semibold" style={{ color: "var(--ink-muted)" }}>
-            {isEn ? "Recent" : "最近作品"}
+          <div className="mb-2 text-[11.5px] font-medium" style={{ color: "var(--ink-muted)" }}>
+            {isEn ? "Recent" : "最近打开"}
           </div>
           {recentDecks.length === 0 ? (
             <p className="m-0 text-[12px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
-              {isEn ? "No saved decks yet." : "还没有生成的演示文稿。"}
+              {isEn ? "No saved decks yet." : "暂无保存的文稿"}
             </p>
           ) : (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-0.5">
               {recentDecks.slice(0, 8).map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onOpenDeck(item.id)}
-                  className="truncate rounded-md px-2 py-1.5 text-left text-[12px] transition hover:bg-black/5"
+                  className="cursor-pointer truncate rounded-lg px-2 py-1.5 text-left text-[12.5px] transition hover:bg-black/[0.04]"
                   style={{ color: "var(--ink-secondary)" }}
                   title={item.title}
                 >
@@ -325,29 +430,27 @@ export const CreationHub: React.FC<CreationHubProps> = ({
           )}
         </div>
 
-        {/* Bottom Utility Bar: CU Balance + Language + Theme */}
+        {/* Bottom Utility Bar */}
         <div
-          className="flex items-center justify-between border-t px-3 py-2.5 text-[12px]"
+          className="flex items-center justify-between border-t px-3.5 py-3 text-[12px]"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div
-            className="flex items-center gap-1.5 font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium"
+            style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
             title={`${t.cuSpent}: ${totalSessionCu} CU`}
           >
-            <span
-              className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold"
-              style={{ background: "var(--surface-2)", color: "var(--ink-primary)" }}
-            >
-              ⚡
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--ok)" }} />
+            <span>
+              {remainingCu !== null ? `${remainingCu.toLocaleString()} CU` : `${totalSessionCu} CU`}
             </span>
-            <span>{remainingCu !== null ? remainingCu.toLocaleString() : `${totalSessionCu} CU`}</span>
           </div>
 
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={onToggleLocale}
-              className="cursor-pointer rounded-md px-2 py-1 text-[12px] font-medium transition hover:bg-black/5"
+              className="cursor-pointer rounded-full px-2 py-1 text-[12px] font-medium transition hover:bg-black/[0.05]"
               style={{ color: "var(--ink-secondary)" }}
               title="Switch Language"
             >
@@ -356,7 +459,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
             <button
               type="button"
               onClick={onToggleUiTheme}
-              className="cursor-pointer rounded-md p-1.5 transition hover:bg-black/5"
+              className="cursor-pointer rounded-full p-1.5 transition hover:bg-black/[0.05]"
               style={{ color: "var(--ink-secondary)" }}
               title="Toggle Light/Dark"
             >
@@ -392,35 +495,40 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       {/* Right Main Workspace */}
       <main className="min-w-0 flex-1 overflow-y-auto">
         {navView === "create" && (
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-7">
-            {/* Centered Studio Heading */}
-            <div className="flex flex-col items-center text-center">
-              <div className="mb-3 flex items-center gap-2">
-                <PrismMark size={38} />
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-6 py-8 sm:px-8">
+            {/* Calm Editorial Hero */}
+            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+              <div className="mb-3.5">
+                <PrismMark size={44} />
               </div>
               <h1
-                className="m-0 text-2xl font-bold tracking-tight sm:text-[28px]"
-                style={{ letterSpacing: "-0.025em" }}
+                className="m-0 text-2xl font-semibold tracking-tight sm:text-[28px]"
+                style={{ letterSpacing: "-0.028em" }}
               >
-                {isEn ? "Build Stage-Ready Decks With PrismDeck" : "与 PrismDeck 一起制作专业演示文稿"}
+                {isEn ? "Turn Ideas & Docs Into Clear Presentations" : "把想法与材料，变成可直接上台的演示文稿"}
               </h1>
-              <p className="mt-1.5 max-w-xl text-[13px]" style={{ color: "var(--ink-muted)" }}>
+              <p className="mt-2 max-w-lg text-[13.5px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
                 {isEn
-                  ? "Outline first, stream slides with native editable charts, batch-refine with Diff, and export 1:1 .pptx or live share links."
-                  : "大纲先行省额度、1:1 原生可编辑图表与 .pptx、跨页批注一次 Diff 改稿、一键公开分享演示页。"}
+                  ? "Review the narrative outline first, edit native charts inline, and export 1:1 PowerPoint or live web decks."
+                  : "先确认结论型大纲再逐页生成，支持直接编辑图表与导出 1:1 可编辑 .pptx。"}
               </p>
+
+              {isGenerating && (
+                <div className="mt-4">
+                  <DraftingStatusPill label={t.generatingOutline} />
+                </div>
+              )}
             </div>
 
-            {/* Command Composer + Side Quick Actions */}
-            <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_220px]">
-              {/* Primary Composer */}
+            {/* Clean Focused Composer */}
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
               <div
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
                   void handleFiles(e.dataTransfer.files);
                 }}
-                className="flex flex-col justify-between rounded-2xl border p-4"
+                className="flex flex-col rounded-[22px] border p-4 sm:p-5"
                 style={{
                   background: "var(--surface-1)",
                   borderColor: "var(--border-subtle)",
@@ -431,18 +539,28 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   rows={3}
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      submitOutline();
+                    }
+                  }}
                   placeholder={t.promptPlaceholder}
-                  className="w-full resize-none bg-transparent text-[14px] leading-relaxed outline-none"
+                  className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none placeholder:text-[#8a93a3]"
                   style={{ color: "var(--ink-primary)" }}
                 />
 
                 {uploadedFileNames.length > 0 && (
-                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     {uploadedFileNames.map((name, i) => (
                       <span
                         key={name + i}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px]"
-                        style={{ background: "var(--brand-soft)", color: "var(--brand)" }}
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium"
+                        style={{
+                          background: "var(--signal-soft)",
+                          borderColor: "transparent",
+                          color: "var(--signal)",
+                        }}
                       >
                         <FileText className="h-3 w-3" />
                         {name}
@@ -454,276 +572,325 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         setUploadedSources([]);
                         setUploadedFileNames([]);
                       }}
-                      className="cursor-pointer text-[12px] underline"
+                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-full px-2 py-1 text-[11.5px] hover:bg-black/5"
                       style={{ color: "var(--ink-muted)" }}
                     >
+                      <X className="h-3 w-3" />
                       {isEn ? "Clear" : "清空"}
                     </button>
                   </div>
                 )}
 
-                {/* Bottom In-Box Toolbar */}
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-2">
+                {/* Collapsible Clean Labeled Preferences Drawer */}
+                {showPrefs && (
+                  <div
+                    className="mt-3 grid grid-cols-2 gap-3 rounded-2xl border p-3.5 text-[12px] sm:grid-cols-4"
+                    style={{
+                      background: "var(--surface-0)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                        {t.slideCount}
+                      </span>
+                      <select
+                        value={slideCount}
+                        onChange={(e) => setSlideCount(Number(e.target.value))}
+                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
+                        style={{
+                          background: "var(--surface-1)",
+                          borderColor: "var(--border-subtle)",
+                        }}
+                        aria-label={t.slideCount}
+                      >
+                        {[5, 6, 8, 10, 12].map((n) => (
+                          <option key={n} value={n}>
+                            {n} {t.slidesUnit}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                        {t.scenario}
+                      </span>
+                      <select
+                        value={scenario}
+                        onChange={(e) => setScenario(e.target.value as ScenarioType)}
+                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
+                        style={{
+                          background: "var(--surface-1)",
+                          borderColor: "var(--border-subtle)",
+                        }}
+                        aria-label={t.scenario}
+                      >
+                        {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                        {t.density}
+                      </span>
+                      <select
+                        value={density}
+                        onChange={(e) => setDensity(e.target.value as DensityMode)}
+                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
+                        style={{
+                          background: "var(--surface-1)",
+                          borderColor: "var(--border-subtle)",
+                        }}
+                        aria-label={t.density}
+                      >
+                        {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                        {t.language}
+                      </span>
+                      <select
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value as DeckLanguage)}
+                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
+                        style={{
+                          background: "var(--surface-1)",
+                          borderColor: "var(--border-subtle)",
+                        }}
+                        aria-label={t.language}
+                      >
+                        <option value="auto">{isEn ? "Auto" : "跟随主题"}</option>
+                        <option value="zh-CN">中文</option>
+                        <option value="en">English</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+
+                {/* Calm Primary Action Bar */}
+                <div
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t pt-3.5"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* Connected Aspect Ratio Segmented Toggle */}
-                    <div
-                      className="inline-flex rounded-lg p-0.5 text-[12px]"
-                      style={{ background: "var(--surface-2)" }}
-                    >
+                    {/* Cirrus Segmented Aspect Ratio */}
+                    <div className="cir-tabs" role="tablist" aria-label="Aspect Ratio">
                       <button
                         type="button"
+                        role="tab"
+                        aria-selected={aspectRatio === "16:9"}
+                        data-active={aspectRatio === "16:9"}
                         onClick={() => setAspectRatio("16:9")}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 font-medium transition"
-                        style={{
-                          background: aspectRatio === "16:9" ? "var(--surface-1)" : "transparent",
-                          color: aspectRatio === "16:9" ? "var(--brand)" : "var(--ink-muted)",
-                        }}
+                        className="cir-tab"
                       >
                         <RectangleHorizontal className="h-3.5 w-3.5" />
-                        {isEn ? "16:9" : "横版 16:9"}
+                        <span>{isEn ? "16:9" : "横版 16:9"}</span>
                       </button>
                       <button
                         type="button"
+                        role="tab"
+                        aria-selected={aspectRatio === "9:16"}
+                        data-active={aspectRatio === "9:16"}
                         onClick={() => setAspectRatio("9:16")}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 font-medium transition"
-                        style={{
-                          background: aspectRatio === "9:16" ? "var(--surface-1)" : "transparent",
-                          color: aspectRatio === "9:16" ? "var(--brand)" : "var(--ink-muted)",
-                        }}
+                        className="cir-tab"
                       >
                         <RectangleVertical className="h-3.5 w-3.5" />
-                        {isEn ? "9:16" : "竖版 9:16"}
+                        <span>{isEn ? "9:16" : "竖版 9:16"}</span>
                       </button>
                     </div>
 
-                    <select
-                      value={slideCount}
-                      onChange={(e) => setSlideCount(Number(e.target.value))}
-                      className="cursor-pointer rounded-lg border px-2 py-1 text-[12px]"
-                      style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-                      aria-label={t.slideCount}
+                    {/* Clear Preferences Summary Pill */}
+                    <button
+                      type="button"
+                      onClick={() => setShowPrefs((v) => !v)}
+                      className="cir-btn-ghost"
+                      style={
+                        showPrefs
+                          ? { borderColor: "var(--signal)", color: "var(--signal)" }
+                          : undefined
+                      }
                     >
-                      {[5, 6, 8, 10, 12].map((n) => (
-                        <option key={n} value={n}>
-                          {n} {t.slidesUnit}
-                        </option>
-                      ))}
-                    </select>
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span>{prefSummary}</span>
+                    </button>
 
-                    <select
-                      value={scenario}
-                      onChange={(e) => setScenario(e.target.value as ScenarioType)}
-                      className="cursor-pointer rounded-lg border px-2 py-1 text-[12px]"
-                      style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-                      aria-label={t.scenario}
-                    >
-                      {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      value={density}
-                      onChange={(e) => setDensity(e.target.value as DensityMode)}
-                      className="cursor-pointer rounded-lg border px-2 py-1 text-[12px]"
-                      style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-                      aria-label={t.density}
-                    >
-                      {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value as DeckLanguage)}
-                      className="cursor-pointer rounded-lg border px-2 py-1 text-[12px]"
-                      style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-                      aria-label={t.language}
-                    >
-                      <option value="auto">Auto</option>
-                      <option value="zh-CN">中文</option>
-                      <option value="en">EN</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
+                    {/* Self-explanatory File Attach Pill */}
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
+                      className="cir-btn-ghost"
                       title={t.dropFiles}
-                      className="cursor-pointer rounded-lg border p-2 transition hover:opacity-80"
-                      style={{ borderColor: "var(--border-subtle)", color: "var(--ink-secondary)" }}
                     >
-                      <Paperclip className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setUseWebSearch((v) => !v)}
-                      title={t.webSearchHint}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition"
-                      style={{
-                        background: useWebSearch ? "var(--brand-soft)" : "transparent",
-                        borderColor: useWebSearch ? "var(--brand)" : "var(--border-subtle)",
-                        color: useWebSearch ? "var(--brand)" : "var(--ink-secondary)",
-                      }}
-                    >
-                      <Globe className="h-3.5 w-3.5" />
-                      <span>{isEn ? "Web" : "联网"}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!canSubmit}
-                      onClick={() =>
-                        onGenerateOutline({
-                          topic: topic.trim() || uploadedFileNames.join(", "),
-                          slideCount,
-                          scenario,
-                          density,
-                          aspectRatio,
-                          language,
-                          themeId,
-                          customTheme,
-                          useWebSearch,
-                          uploadedSources,
-                        })
-                      }
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-45"
-                      style={{ background: "var(--brand-gradient)" }}
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>{isGenerating ? t.generatingOutline : t.generateOutline}</span>
+                      <Paperclip className="h-3.5 w-3.5" />
+                      <span>{isEn ? "Attach Docs" : "附加材料"}</span>
                     </button>
                   </div>
+
+                  {/* Signature Obsidian Cirrus Pill CTA */}
+                  <button
+                    type="button"
+                    disabled={!canSubmit}
+                    onClick={submitOutline}
+                    className="cir-btn"
+                  >
+                    <span>{isGenerating ? t.generatingOutline : t.generateOutline}</span>
+                    <CirArrowUpRight />
+                  </button>
                 </div>
               </div>
 
-              {/* Right Quick-Action Pair */}
-              <div className="grid grid-cols-2 gap-3 xl:flex xl:flex-col">
+              {/* Clean Cirrus Option Bar: Tactile Web Research Toggle + Clear Secondary Paths */}
+              <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="pd-lift flex flex-1 cursor-pointer items-center gap-3 rounded-2xl border p-4 text-left"
-                  style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
+                  role="switch"
+                  aria-checked={useWebSearch}
+                  onClick={() => setUseWebSearch((v) => !v)}
+                  className="flex cursor-pointer items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition hover:border-[var(--border-strong)]"
+                  style={{
+                    background: "var(--surface-1)",
+                    borderColor: useWebSearch ? "var(--signal)" : "var(--border-subtle)",
+                  }}
                 >
-                  <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                    style={{ background: "var(--brand-soft)", color: "var(--brand)" }}
-                  >
-                    <Upload className="h-4 w-4" />
+                  <span className="cir-switch" data-checked={useWebSearch} aria-hidden="true">
+                    <span className="cir-switch__thumb" />
                   </span>
-                  <div>
-                    <div className="text-[13px] font-semibold">
-                      {isEn ? "Import PPT / Docs" : "导入 PPT / 文档"}
-                    </div>
-                    <div className="mt-0.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
-                      {isEn ? ".pptx, .docx, .csv, .md, .pdf" : "支持 .pptx 提取配色与改写"}
-                    </div>
-                  </div>
+                  <span>
+                    <span className="block text-[13px] font-medium leading-tight">
+                      {isEn ? "Live Web Research" : "联网实时查证"}
+                    </span>
+                    <span
+                      className="mt-0.5 block text-[11.5px]"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
+                      {isEn
+                        ? "Searches live web facts and attaches source links"
+                        : "自动检索最新公开数据并在页脚标注来源链接"}
+                    </span>
+                  </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onCreateBlank(aspectRatio, themeId)}
-                  className="pd-lift flex flex-1 cursor-pointer items-center gap-3 rounded-2xl border p-4 text-left"
-                  style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
-                >
-                  <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                    style={{ background: "var(--surface-2)", color: "var(--ink-primary)" }}
-                  >
-                    <PenTool className="h-4 w-4" />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn ? "Try:" : "试试："}
                   </span>
-                  <div>
-                    <div className="text-[13px] font-semibold">
-                      {isEn ? "Create Manually" : "手动创建"}
-                    </div>
-                    <div className="mt-0.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
-                      {isEn ? "Start from blank slides (0 CU)" : "从空白幻灯片自由编辑 (0 CU)"}
-                    </div>
-                  </div>
-                </button>
+                  {(isEn
+                    ? [
+                        { label: "Q3 Growth Review", prompt: "Q3 product growth review: key KPIs, retention drivers, and Q4 roadmap" },
+                        { label: "Seed Pitch Deck", prompt: "Series A pitch deck for an AI energy scheduling startup with market size and traction" },
+                        { label: "Product Launch", prompt: "Keynote presentation for launching PrismOS 3.0 creative productivity suite" },
+                      ]
+                    : [
+                        { label: "季度经营复盘", prompt: "Q3 产品增长与业务复盘汇报：核心指标、增长归因、面临挑战与 Q4 重点规划" },
+                        { label: "商业融资路演", prompt: "新能源 AI 调度平台 A 轮融资路演：行业痛点、技术壁垒、商业化增速与融资用途" },
+                        { label: "新品发布演讲", prompt: "新一代智能协作套件 3.0 发布会主题演讲：设计理念、核心突破与客户案例" },
+                      ]
+                  ).map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => setTopic(chip.prompt)}
+                      className="cir-btn-ghost"
+                      style={{ height: 30, padding: "0 11px", fontSize: 12 }}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {parseWarning && (
+                <div
+                  className="rounded-2xl border px-4 py-2.5 text-[13px]"
+                  style={{
+                    borderColor: "var(--warn)",
+                    color: "var(--warn)",
+                    background: "var(--surface-1)",
+                  }}
+                >
+                  {parseWarning}
+                </div>
+              )}
+
+              {errorMessage && (
+                <div
+                  className="rounded-2xl border px-4 py-2.5 text-[13px]"
+                  style={{
+                    borderColor: "var(--danger)",
+                    color: "var(--danger)",
+                    background: "var(--surface-1)",
+                  }}
+                >
+                  {errorMessage}
+                </div>
+              )}
             </div>
 
-            {parseWarning && (
-              <div
-                className="rounded-xl border px-4 py-2.5 text-[13px]"
-                style={{ borderColor: "var(--warn)", color: "var(--warn)", background: "var(--surface-1)" }}
-              >
-                {parseWarning}
-              </div>
-            )}
-
-            {errorMessage && (
-              <div
-                className="rounded-xl border px-4 py-2.5 text-[13px]"
-                style={{ borderColor: "var(--danger)", color: "var(--danger)", background: "var(--surface-1)" }}
-              >
-                {errorMessage}
-              </div>
-            )}
-
-            {/* Live Interactive Showcase Gallery (5 real zero-CU decks) */}
+            {/* Auto-Playing Showcase Gallery */}
             <section>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="m-0 text-[15px] font-bold">
-                  {isEn ? "See What PrismDeck Can Build (0 CU Live Demos)" : "看看 PrismDeck 能做什么（点击 0 CU 秒开体验）"}
-                </h2>
+              <div className="mb-3.5 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="m-0 text-[15.5px] font-semibold tracking-tight">
+                    {isEn ? "Featured Showcases" : "精选示例"}
+                  </h2>
+                  <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Hover to pause preview, or click any deck to open and customize."
+                      : "悬停可暂停播放，点击任意案例即可直接打开编辑与导出。"}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => onLoadDemo("executive-review")}
-                  className="cursor-pointer text-[13px] font-semibold transition hover:underline"
-                  style={{ color: "var(--brand)" }}
+                  className="cir-btn-ghost"
                 >
-                  {t.demoBtn}
+                  <span>{t.demoBtn}</span>
+                  <CirArrowUpRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
-                {showcasePreviews.map(({ item, deck, theme }) => (
-                  <button
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+                {showcasePreviews.map(({ item, deck, theme }, cardIndex) => (
+                  <ShowcaseCard
                     key={item.id}
-                    type="button"
-                    onClick={() => onLoadDemo(item.id)}
-                    className="pd-lift group flex cursor-pointer flex-col text-left"
-                  >
-                    <div className="pointer-events-none w-full overflow-hidden rounded-xl">
-                      <SlideCanvas
-                        slide={deck.slides[0]}
-                        theme={theme}
-                        density={deck.density}
-                        interactive={false}
-                      />
-                    </div>
-                    <div className="mt-2 px-0.5 text-[13px] font-semibold">
-                      {isEn ? item.labelEn : item.labelZh}
-                    </div>
-                    <div className="px-0.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
-                      {deck.slides.length} {t.slidesUnit} · 0 CU
-                    </div>
-                  </button>
+                    item={item}
+                    deck={deck}
+                    theme={theme}
+                    cardIndex={cardIndex}
+                    isEn={isEn}
+                    slidesUnit={t.slidesUnit}
+                    onSelect={() => onLoadDemo(item.id)}
+                  />
                 ))}
               </div>
             </section>
 
-            {/* Visual Theme Poster Gallery (8 curated themes + Brand Extraction) */}
-            <section>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="m-0 text-[15px] font-bold">
-                  {isEn ? "Choose Visual Style" : "选择视觉风格"}
-                </h2>
-                <div className="flex items-center gap-2">
-                  <div
-                    className="inline-flex rounded-lg p-0.5 text-[12px]"
-                    style={{ background: "var(--surface-2)" }}
-                  >
+            {/* Visual Theme Gallery */}
+            <section className="pb-4">
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="m-0 text-[15.5px] font-semibold tracking-tight">
+                    {isEn ? "Visual Style" : "选择演示风格"}
+                  </h2>
+                  <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Switch themes anytime after generation, or upload a logo to match your brand."
+                      : "生成后也可随时一键切换整套配色，支持上传企业 Logo 自动匹配品牌色。"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="cir-tabs" role="tablist" aria-label="Theme Filter">
                     {(
                       [
                         ["all", isEn ? "All" : "全部"],
@@ -734,12 +901,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       <button
                         key={key}
                         type="button"
+                        role="tab"
+                        aria-selected={themeFilter === key}
+                        data-active={themeFilter === key}
                         onClick={() => setThemeFilter(key)}
-                        className="cursor-pointer rounded-md px-2.5 py-1 font-medium"
-                        style={{
-                          background: themeFilter === key ? "var(--surface-1)" : "transparent",
-                          color: themeFilter === key ? "var(--ink-primary)" : "var(--ink-muted)",
-                        }}
+                        className="cir-tab"
                       >
                         {label}
                       </button>
@@ -748,15 +914,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   <button
                     type="button"
                     onClick={() => logoInputRef.current?.click()}
-                    className="cursor-pointer rounded-lg border px-3 py-1.5 text-[12px] font-medium transition hover:opacity-85"
-                    style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
+                    className="cir-btn-ghost"
                   >
-                    {isEn ? "+ Brand from Logo" : "+ 上传 Logo 配色"}
+                    <span>{isEn ? "+ Brand from Logo" : "+ 上传 Logo 取色"}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {filteredThemes.map((th) => {
                   const selected = th.id === themeId;
                   return (
@@ -764,16 +929,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       key={th.id}
                       type="button"
                       onClick={() => setThemeId(th.id)}
-                      className="pd-lift relative flex cursor-pointer flex-col overflow-hidden rounded-xl border text-left"
-                      style={{
-                        background: "var(--surface-1)",
-                        borderColor: selected ? "var(--brand)" : "var(--border-subtle)",
-                        boxShadow: selected ? "0 0 0 2px var(--brand)" : undefined,
-                      }}
+                      data-selected={selected}
+                      className="cir-card pd-lift relative flex cursor-pointer flex-col overflow-hidden p-2 text-left"
                     >
-                      {/* Miniature Poster Cover Preview */}
                       <div
-                        className="relative flex aspect-[16/10] w-full flex-col justify-between p-3.5"
+                        className="relative flex aspect-[16/10] w-full flex-col justify-between rounded-[10px] p-3.5"
                         style={{ background: th.bg, color: th.ink }}
                       >
                         <div
@@ -781,14 +941,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                           style={{ background: th.accent }}
                         />
                         <div>
-                          <div className="text-[14px] font-bold leading-tight">
+                          <div className="text-[13.5px] font-bold leading-tight">
                             {isEn ? th.name : th.nameZh}
                           </div>
-                          <div className="mt-1 flex items-center gap-1">
+                          <div className="mt-1.5 flex items-center gap-1">
                             {th.chartPalette.slice(0, 4).map((hex, i) => (
                               <span
                                 key={i}
-                                className="h-2 w-5 rounded-sm"
+                                className="h-1.5 w-4 rounded-full"
                                 style={{ background: hex }}
                               />
                             ))}
@@ -796,14 +956,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         </div>
                         {selected && (
                           <span
-                            className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-white"
-                            style={{ background: "var(--brand)" }}
+                            className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-white shadow-sm"
+                            style={{ background: "var(--signal)" }}
                           >
                             <Check className="h-3 w-3" />
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+                      <div className="mt-2 flex items-center justify-between px-1 pb-0.5 text-[12px]">
                         <span className="font-medium">{isEn ? th.name : th.nameZh}</span>
                         <span style={{ color: "var(--ink-muted)" }}>
                           {th.isDark ? (isEn ? "Dark" : "深色") : isEn ? "Light" : "浅色"}
@@ -819,26 +979,31 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
         {/* My Decks View */}
         {navView === "decks" && (
-          <div className="mx-auto max-w-5xl px-7 py-8">
-            <div className="mb-5 flex items-center justify-between">
-              <h1 className="m-0 text-xl font-bold">{isEn ? "My Saved Decks" : "我的云端作品"}</h1>
+          <div className="mx-auto max-w-5xl px-8 py-8">
+            <div className="mb-6 flex items-center justify-between">
+              <div>
+                <h1 className="m-0 text-xl font-semibold tracking-tight">
+                  {isEn ? "My Saved Decks" : "我的云端作品"}
+                </h1>
+                <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
+                  {isEn
+                    ? "Stored automatically in Anna cloud storage."
+                    : "所有修改自动保存到 Anna 云端，随时继续编辑或导出。"}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setNavView("create")}
-                className="cursor-pointer rounded-xl px-4 py-2 text-[13px] font-semibold text-white"
-                style={{ background: "var(--brand-gradient)" }}
+                className="cir-btn cir-btn-sm"
               >
-                + {isEn ? "New Deck" : "新建演示"}
+                <span>{isEn ? "New Deck" : "新建演示"}</span>
+                <CirArrowUpRight />
               </button>
             </div>
             {recentDecks.length === 0 ? (
               <div
-                className="rounded-2xl border p-12 text-center text-[13px]"
-                style={{
-                  background: "var(--surface-1)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--ink-muted)",
-                }}
+                className="cir-card p-12 text-center text-[13px]"
+                style={{ color: "var(--ink-muted)" }}
               >
                 <Layers className="mx-auto mb-3 h-7 w-7 opacity-40" />
                 {t.noRecentDecks}
@@ -849,18 +1014,20 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   <div
                     key={item.id}
                     onClick={() => onOpenDeck(item.id)}
-                    className="pd-lift flex cursor-pointer flex-col justify-between rounded-2xl border p-4"
-                    style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
+                    className="cir-card pd-lift flex cursor-pointer flex-col justify-between p-4"
                   >
                     <div>
-                      <div className="line-clamp-2 text-[14px] font-bold">{item.title}</div>
+                      <div className="line-clamp-2 text-[14.5px] font-semibold">{item.title}</div>
                       {item.subtitle && (
-                        <div className="mt-1 line-clamp-2 text-[12px]" style={{ color: "var(--ink-muted)" }}>
+                        <div className="mt-1 line-clamp-2 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
                           {item.subtitle}
                         </div>
                       )}
                     </div>
-                    <div className="mt-4 flex items-center justify-between text-[12px]" style={{ color: "var(--ink-muted)" }}>
+                    <div
+                      className="mt-4 flex items-center justify-between text-[12px]"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
                       <span>
                         {item.slideCount} {t.slidesUnit}
                       </span>
@@ -870,7 +1037,8 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                           e.stopPropagation();
                           onDeleteDeck(item.id);
                         }}
-                        className="cursor-pointer rounded p-1 hover:text-red-500"
+                        className="cursor-pointer rounded-full p-1.5 hover:bg-black/5 hover:text-red-500"
+                        title={isEn ? "Delete deck" : "删除文稿"}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -884,45 +1052,47 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
         {/* Source Library View */}
         {navView === "assets" && (
-          <div className="mx-auto max-w-5xl px-7 py-8">
-            <div className="mb-5 flex items-center justify-between">
-              <h1 className="m-0 text-xl font-bold">
-                {isEn ? "Uploaded Source Library" : "我的素材与参考资料"}
-              </h1>
+          <div className="mx-auto max-w-5xl px-8 py-8">
+            <div className="mb-6 flex items-center justify-between">
+              <div>
+                <h1 className="m-0 text-xl font-semibold tracking-tight">
+                  {isEn ? "Uploaded Source Library" : "我的参考素材库"}
+                </h1>
+                <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
+                  {isEn
+                    ? "Uploaded documents are indexed locally and cited automatically on slides."
+                    : "导入的文档会自动整理为结构化素材，并在生成幻灯片时标注出处。"}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer rounded-xl border px-4 py-2 text-[13px] font-semibold"
-                style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
+                className="cir-btn cir-btn-sm"
               >
-                + {isEn ? "Upload Files" : "导入参考文档"}
+                <span>{isEn ? "Upload Files" : "导入参考文档"}</span>
+                <CirArrowUpRight />
               </button>
             </div>
             {uploadedSources.length === 0 ? (
               <div
-                className="rounded-2xl border p-12 text-center text-[13px]"
-                style={{
-                  background: "var(--surface-1)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--ink-muted)",
-                }}
+                className="cir-card p-12 text-center text-[13px]"
+                style={{ color: "var(--ink-muted)" }}
               >
                 {isEn
-                  ? "Upload .pptx, .docx, .csv, .md, or .pdf files to extract verified [S#] citations and brand themes at 0 CU."
-                  : "上传 .pptx、.docx、.csv、.md 或 .pdf 文件即可零额度提取带 [S#] 编号的原文素材与品牌配色。"}
+                  ? "Upload .pptx, .docx, .csv, .md, or .pdf files to extract reference content and brand colors."
+                  : "上传 .pptx、.docx、.csv、.md 或 .pdf 文件，即可自动提取文档要点与品牌配色。"}
               </div>
             ) : (
               <div className="flex flex-col gap-3">
                 {uploadedSources.map((src) => (
-                  <div
-                    key={src.id}
-                    className="rounded-xl border p-4 text-[13px]"
-                    style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
-                  >
-                    <div className="font-semibold" style={{ color: "var(--brand)" }}>
+                  <div key={src.id} className="cir-card p-4 text-[13px]">
+                    <div className="font-semibold" style={{ color: "var(--signal)" }}>
                       [{src.id}] {src.title}
                     </div>
-                    <p className="mt-1 mb-0 leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
+                    <p
+                      className="mt-1 mb-0 leading-relaxed"
+                      style={{ color: "var(--ink-secondary)" }}
+                    >
                       {src.excerpt}
                     </p>
                   </div>

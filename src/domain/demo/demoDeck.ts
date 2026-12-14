@@ -7,7 +7,7 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
     return {
       id: "demo-prismdeck-en",
       title: "Q3 Product Growth & AI Workflow Review",
-      subtitle: "Interactive zero-CU showcase — edit text, adjust chart values, switch themes, and export native .pptx",
+      subtitle: "Quarterly product growth review & Q4 execution roadmap across 1,420 active teams",
       scenario: "executive",
       language: "en",
       density: "presenting",
@@ -33,10 +33,10 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
         {
           id: "demo-en-1",
           layout: "cover",
-          eyebrow: "Q3 EXECUTIVE REVIEW · ZERO-CU DEMO",
+          eyebrow: "Q3 EXECUTIVE REVIEW · 2026",
           title: "Guided AI Workflows Lifted Activation to 58% While Cutting Delivery Time 61%",
-          subtitle: "Try inline editing, native chart values, cross-slide annotations, .pptx export, and live share links right now",
-          speakerNotes: "Welcome everyone. This interactive demo deck requires zero CU so you can test editing, layout linting, native PowerPoint export, and public sharing immediately.",
+          subtitle: "Quarterly operating readout across 1,420 active workspace teams and 18 enterprise pilots",
+          speakerNotes: "Welcome everyone. Today we review Q3 product growth telemetry, workflow delivery efficiency, and the three Q4 launch decisions.",
           citationIds: ["S1"],
         },
         {
@@ -137,7 +137,7 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
             "Standardize on 2-call outline-first workflow with default thinking=off to keep unit cost < 15 CU/deck",
             "Enable public share links as default deliverable alongside native .pptx downloads",
           ],
-          callout: "Next step: try switching themes above, edit any text on canvas, or click Export .pptx / Share Link.",
+          callout: "Target alignment: finalize pilot cohort list by Oct 12 and publish Q4 operating KPIs to all leads.",
           speakerNotes: "Close on the three concrete decisions needed from leadership, then invite questions.",
           citationIds: ["S2"],
         },
@@ -148,7 +148,7 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
   return {
     id: "demo-prismdeck-zh",
     title: "Q3 产品增长与 AI 工作流复盘汇报",
-    subtitle: "零额度交互示例 — 可直接改字、改图表数据、换主题、体检排版并导出 1:1 可编辑 .pptx",
+    subtitle: "覆盖 1,420 个活跃团队的季度增长复盘与 Q4 战略路线图",
     scenario: "executive",
     language: "zh-CN",
     density: "presenting",
@@ -174,10 +174,10 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
       {
         id: "demo-zh-1",
         layout: "cover",
-        eyebrow: "Q3 季度经营复盘 · 零额度交互示例",
+        eyebrow: "Q3 季度经营复盘 · 2026",
         title: "大纲先行与同源排版推动团队激活率升至 58%，成稿耗时缩短 61%",
-        subtitle: "无需消耗任何额度，即刻体验画布直改、原生图表编辑、跨页批注、.pptx 导出与公开分享",
-        speakerNotes: "各位好！这是一份零额度内置交互示例，您可以直接点击画布改字、切换 6 套主题与 3 档密度、修改图表数据，并体验真 .pptx 导出和公开分享链接。",
+        subtitle: "基于 1,420 个活跃团队与 18 家企业试点项目的季度增长复盘报告",
+        speakerNotes: "各位好！今天我们围绕 Q3 核心增长数据、交付效率提升以及 Q4 的三项推进决策进行汇报。",
         citationIds: ["S1"],
       },
       {
@@ -278,7 +278,7 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
           "统一采用“大纲确认 + 关闭隐藏思考 token”的 2 次调用模式，单份成本控制在 15 CU 以内",
           "将“公开在线分享页 + 原生 .pptx”作为标准双交付形态推向全员",
         ],
-        callout: "立即试试：点击上方切换主题/密度、直接修改本页文字，或点击右上角导出 .pptx / 公开分享。",
+        callout: "下一步行动：10 月 12 日前锁定首批 50 个试点团队名单，并同步 Q4 里程碑考核指标。",
         speakerNotes: "最后落到今天需要管理层确认的三件事，感谢聆听，欢迎提问。",
         citationIds: ["S2"],
       },

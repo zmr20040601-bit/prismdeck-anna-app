@@ -26,7 +26,7 @@ describe("1:1 native-chart PPTX exporter & connect-src-none share HTML publisher
     expect(chartXmlFiles.length).toBeGreaterThanOrEqual(1);
 
     const note1 = await zip.file("ppt/notesSlides/notesSlide1.xml")?.async("string");
-    expect(note1).toContain("zero CU");
+    expect(note1).toContain("Q3 product growth telemetry");
 
     // Regression: every bullet item must be its own <a:p> paragraph with <=1 <a:pPr> so WPS/PowerPoint never merge bullets into 1 line
     const slide7Xml = await zip.file("ppt/slides/slide7.xml")?.async("string");

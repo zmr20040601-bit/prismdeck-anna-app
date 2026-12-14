@@ -193,21 +193,21 @@ describe("Final review regression suite (Critical 1-4 & Important 1-7)", () => {
     });
 
     render(<App initialHost={host} />);
-    const textarea = await screen.findByPlaceholderText(/Describe a topic/i);
+    const textarea = await screen.findByPlaceholderText(/Describe your presentation topic/i);
     fireEvent.change(textarea, { target: { value: "AI Strategy" } });
-    fireEvent.click(screen.getByRole("button", { name: /Step 1: Generate Action Outline/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate Outline/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Review Narrative Outline/i)).toBeTruthy();
+      expect(screen.getByText(/Review Presentation Outline/i)).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Confirm & Stream Full Deck/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate Slides/i }));
 
     // Must remain on OutlineEditor with error visible (outline NOT destroyed!)
     await waitFor(() => {
       expect(screen.getByText(/Quota exceeded on Step 2/i)).toBeTruthy();
     });
-    expect(screen.getByText(/Review Narrative Outline/i)).toBeTruthy();
+    expect(screen.getByText(/Review Presentation Outline/i)).toBeTruthy();
   });
 
   it("I2: stream parser handles pretty-printed multi-line JSON objects and parseBatchRevisionResponse supports fallbackSlideId", () => {

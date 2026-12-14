@@ -22,6 +22,7 @@ export const BatchDiffModal: React.FC<BatchDiffModalProps> = ({
   onApply,
   onClose,
 }) => {
+  const isEn = locale === "en";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(diffs.map((d) => d.slideId)),
   );
@@ -36,68 +37,75 @@ export const BatchDiffModal: React.FC<BatchDiffModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
       <div
-        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
-        style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
+        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-[22px] border"
+        style={{
+          background: "var(--surface-1)",
+          borderColor: "var(--border-subtle)",
+          boxShadow: "var(--shadow-composer)",
+        }}
       >
         <div
-          className="flex items-center justify-between border-b px-5 py-3.5"
+          className="flex items-center justify-between border-b px-6 py-4"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div>
-            <h2 className="m-0 text-sm font-bold">
-              {locale === "en"
-                ? `Review Batch Revisions (${diffs.length} slides changed)`
-                : `审阅批量改稿结果（共 ${diffs.length} 页有改动）`}
+            <h2 className="m-0 text-[15px] font-semibold tracking-tight">
+              {isEn
+                ? `Review Revisions (${diffs.length} slide${diffs.length > 1 ? "s" : ""})`
+                : `确认修改效果（共 ${diffs.length} 页）`}
             </h2>
-            <p className="mt-0.5 text-xs" style={{ color: "var(--ink-muted)" }}>
-              {locale === "en"
-                ? "Uncheck any slide you want to keep unchanged before applying."
-                : "可逐页勾选采纳或保留原稿，确认后一次性应用（支持 Undo 撤销）。"}
+            <p className="mt-0.5 mb-0 text-xs" style={{ color: "var(--ink-muted)" }}>
+              {isEn
+                ? "Uncheck any slide you prefer to keep unchanged. You can undo anytime after applying."
+                : "勾选你想采纳的页面，取消勾选则保留原稿，应用后仍支持一键撤销。"}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer rounded p-1.5 opacity-70 hover:opacity-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-full p-1.5 opacity-65 transition hover:bg-black/5 hover:opacity-100"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-6">
           {diffs.map((diff) => {
             const accepted = selectedIds.has(diff.slideId);
             return (
               <div
                 key={diff.slideId}
-                className="rounded-xl border p-4"
-                style={{
-                  background: "var(--surface-0)",
-                  borderColor: accepted ? "var(--brand)" : "var(--border-subtle)",
-                }}
+                data-selected={accepted}
+                className="cir-card p-4"
+                style={{ background: "var(--surface-0)" }}
               >
                 <div className="mb-3 flex items-center justify-between">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
+                  <label className="cir-check text-[13px] font-semibold">
                     <input
                       type="checkbox"
                       checked={accepted}
                       onChange={() => toggle(diff.slideId)}
-                      className="h-4 w-4 accent-blue-600"
                     />
+                    <span className="cir-check__box" aria-hidden="true" />
                     <span>
-                      Slide {diff.slideIndex + 1} · {diff.changes.map((c) => c.field).join(", ")}
+                      {isEn ? `Slide ${diff.slideIndex + 1}` : `第 ${diff.slideIndex + 1} 页`} ·{" "}
+                      {diff.changes.map((c) => c.field).join(", ")}
                     </span>
                   </label>
                   <span
-                    className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                    className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
                     style={{
-                      background: accepted ? "var(--brand-soft)" : "var(--surface-2)",
-                      color: accepted ? "var(--brand)" : "var(--ink-muted)",
+                      background: accepted ? "var(--signal-soft)" : "var(--surface-2)",
+                      color: accepted ? "var(--signal)" : "var(--ink-muted)",
                     }}
                   >
                     {accepted
-                      ? locale === "en"
+                      ? isEn
                         ? "Will Apply"
-                        : "将采纳"
-                      : locale === "en"
+                        : "采纳新版本"
+                      : isEn
                         ? "Keep Original"
                         : "保留原稿"}
                   </span>
@@ -106,28 +114,32 @@ export const BatchDiffModal: React.FC<BatchDiffModalProps> = ({
                 {/* Side-by-side visual mini previews */}
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
-                    <div className="mb-1 text-[11px] font-medium" style={{ color: "var(--danger)" }}>
-                      {locale === "en" ? "Before" : "修改前"}
+                    <div className="mb-1.5 text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
+                      {isEn ? "Before" : "修改前"}
                     </div>
-                    <SlideCanvas
-                      slide={diff.before}
-                      theme={theme}
-                      density={density}
-                      slideNumber={diff.slideIndex + 1}
-                      interactive={false}
-                    />
+                    <div className="overflow-hidden rounded-xl">
+                      <SlideCanvas
+                        slide={diff.before}
+                        theme={theme}
+                        density={density}
+                        slideNumber={diff.slideIndex + 1}
+                        interactive={false}
+                      />
+                    </div>
                   </div>
                   <div>
-                    <div className="mb-1 text-[11px] font-medium" style={{ color: "var(--ok)" }}>
-                      {locale === "en" ? "After (AI Revised)" : "修改后（AI 建议）"}
+                    <div className="mb-1.5 text-[11px] font-medium" style={{ color: "var(--ok)" }}>
+                      {isEn ? "After" : "修改后"}
                     </div>
-                    <SlideCanvas
-                      slide={diff.after}
-                      theme={theme}
-                      density={density}
-                      slideNumber={diff.slideIndex + 1}
-                      interactive={false}
-                    />
+                    <div className="overflow-hidden rounded-xl">
+                      <SlideCanvas
+                        slide={diff.after}
+                        theme={theme}
+                        density={density}
+                        slideNumber={diff.slideIndex + 1}
+                        interactive={false}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -136,12 +148,12 @@ export const BatchDiffModal: React.FC<BatchDiffModalProps> = ({
                   {diff.changes.slice(0, 4).map((ch) => (
                     <div
                       key={ch.field}
-                      className="rounded-lg border p-2 text-[11px]"
+                      className="rounded-xl border p-2.5 text-[11.5px]"
                       style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
                     >
-                      <div className="font-semibold uppercase opacity-70">{ch.field}</div>
+                      <div className="font-semibold uppercase opacity-60">{ch.field}</div>
                       {ch.before && (
-                        <div className="mt-0.5 line-through opacity-65" style={{ color: "var(--danger)" }}>
+                        <div className="mt-0.5 line-through opacity-60" style={{ color: "var(--danger)" }}>
                           {ch.before.slice(0, 200)}
                         </div>
                       )}
@@ -157,28 +169,24 @@ export const BatchDiffModal: React.FC<BatchDiffModalProps> = ({
         </div>
 
         <div
-          className="flex items-center justify-end gap-2 border-t px-5 py-3"
+          className="flex items-center justify-end gap-2.5 border-t px-6 py-3.5"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded-lg border px-4 py-2 text-xs font-medium"
-            style={{ borderColor: "var(--border-strong)" }}
-          >
-            {locale === "en" ? "Cancel" : "取消"}
+          <button type="button" onClick={onClose} className="cir-btn-ghost">
+            <span>{isEn ? "Cancel" : "取消"}</span>
           </button>
           <button
             type="button"
             disabled={selectedIds.size === 0}
             onClick={() => onApply(selectedIds)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-45"
-            style={{ background: "var(--brand)" }}
+            className="cir-btn cir-btn-sm"
           >
             <Check className="h-3.5 w-3.5" />
-            {locale === "en"
-              ? `Apply ${selectedIds.size} Slide(s)`
-              : `采纳选中的 ${selectedIds.size} 页修改`}
+            <span>
+              {isEn
+                ? `Apply ${selectedIds.size} Slide${selectedIds.size > 1 ? "s" : ""}`
+                : `采纳选中的 ${selectedIds.size} 页`}
+            </span>
           </button>
         </div>
       </div>

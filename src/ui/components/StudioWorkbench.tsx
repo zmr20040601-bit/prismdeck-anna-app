@@ -4,20 +4,21 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ImagePlus,
   MessageSquarePlus,
-  Palette,
   Play,
   Plus,
   Redo2,
   Share2,
-  Sparkles,
   Trash2,
   Undo2,
-  Wand2,
+  X,
 } from "lucide-react";
 import {
   ALL_LAYOUTS,
@@ -48,6 +49,7 @@ import {
   type UiLocale,
 } from "../i18n/strings";
 import { SlideCanvas } from "./SlideCanvas";
+import { CirArrowUpRight, DraftingStatusPill } from "./CirrusPrimitives";
 
 interface StudioWorkbenchProps {
   locale: UiLocale;
@@ -119,9 +121,10 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   onContinueStream,
 }) => {
   const t = getStrings(locale);
+  const isEn = locale === "en";
   const [rightTab, setRightTab] = useState<"layout" | "refine" | "design">("layout");
   const [annotationDraft, setAnnotationDraft] = useState("");
-  const [showLedger, setShowLedger] = useState(false);
+  const [showStatusPopover, setShowStatusPopover] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [notesOpen, setNotesOpen] = useState(true);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -273,41 +276,87 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
     });
   };
 
+  const quickRefineItems: Array<{
+    action: QuickRefineAction;
+    title: string;
+    desc: string;
+  }> = [
+    {
+      action: "concise",
+      title: t.refineConcise,
+      desc: isEn ? "Trim wordy phrasing, keep key points" : "删减冗长句，保留核心论点",
+    },
+    {
+      action: "expand",
+      title: t.refineExpand,
+      desc: isEn ? "Add concrete proof & examples" : "补充具体数据与案例支撑",
+    },
+    {
+      action: "executive",
+      title: t.refineExecutive,
+      desc: isEn ? "Lead with decisive conclusions" : "结论前置，表达更利落",
+    },
+    {
+      action: "takeaway",
+      title: t.refineTakeaway,
+      desc: isEn ? "Add a bottom summary bar" : "页底加一句行动总结条",
+    },
+  ];
+
+  // Compact pagination numbers for Cirrus floating pill
+  const paginationIndices = useMemo(() => {
+    const total = deck.slides.length;
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+    const set = new Set<number>([0, total - 1, safeIdx]);
+    if (safeIdx > 0) set.add(safeIdx - 1);
+    if (safeIdx < total - 1) set.add(safeIdx + 1);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [deck.slides.length, safeIdx]);
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Top Studio Bar */}
+      {/* Calm, Decluttered Top Studio Bar */}
       <header
-        className="relative flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs"
+        className="relative flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2.5 text-xs"
         style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium transition hover:opacity-85"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="cir-btn-ghost"
+            style={{ height: 34, padding: "0 12px" }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {t.backHome}
+            <span>{t.backHome}</span>
           </button>
 
           <input
             value={deck.title}
             onChange={(e) => onMutateDeck((prev) => ({ ...prev, title: e.target.value }))}
-            className="w-48 truncate rounded border border-transparent bg-transparent px-1.5 py-1 text-sm font-bold outline-none focus:border-blue-500 sm:w-64"
+            className="w-44 truncate rounded-lg border border-transparent bg-transparent px-2 py-1 text-[14px] font-semibold tracking-tight outline-none transition focus:border-[var(--signal)] sm:w-64"
+            aria-label="Deck title"
           />
 
-          <span className="hidden text-[11px] sm:inline" style={{ color: "var(--ink-muted)" }}>
-            {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : ""}
+          <span className="hidden text-[11.5px] sm:inline" style={{ color: "var(--ink-muted)" }}>
+            {saveStatus === "saving"
+              ? isEn
+                ? "Saving…"
+                : "保存中…"
+              : saveStatus === "saved"
+                ? isEn
+                  ? "Saved"
+                  : "已保存"
+                : ""}
           </span>
 
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5 pl-1">
             <button
               type="button"
               disabled={!canUndo}
               onClick={onUndo}
               title={t.undo}
-              className="cursor-pointer rounded p-1.5 opacity-75 hover:opacity-100 disabled:opacity-25"
+              className="cursor-pointer rounded-full p-1.5 opacity-70 transition hover:bg-black/[0.05] hover:opacity-100 disabled:opacity-25"
             >
               <Undo2 className="h-3.5 w-3.5" />
             </button>
@@ -316,31 +365,32 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               disabled={!canRedo}
               onClick={onRedo}
               title={t.redo}
-              className="cursor-pointer rounded p-1.5 opacity-75 hover:opacity-100 disabled:opacity-25"
+              className="cursor-pointer rounded-full p-1.5 opacity-70 transition hover:bg-black/[0.05] hover:opacity-100 disabled:opacity-25"
             >
               <Redo2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* 16:9 / 9:16 Aspect Ratio quick switch (0 CU) */}
-          <div
-            className="inline-flex rounded-lg p-0.5 text-[11px]"
-            style={{ background: "var(--surface-2)" }}
-          >
+        <div className="flex items-center gap-2">
+          {isBusyAi && (
+            <DraftingStatusPill label={isEn ? "Refining slides…" : "正在润色页面…"} />
+          )}
+
+          {/* Clean Cirrus Aspect Ratio Toggle */}
+          <div className="cir-tabs" role="tablist" aria-label="Slide Ratio">
             {(["16:9", "9:16"] as AspectRatio[]).map((r) => {
               const active = (deck.aspectRatio ?? "16:9") === r;
               return (
                 <button
                   key={r}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-active={active}
                   onClick={() => onMutateDeck((prev) => ({ ...prev, aspectRatio: r }))}
-                  className="cursor-pointer rounded-md px-2 py-0.5 font-semibold"
-                  style={{
-                    background: active ? "var(--surface-1)" : "transparent",
-                    color: active ? "var(--brand)" : "var(--ink-muted)",
-                  }}
+                  className="cir-tab"
+                  style={{ height: 26, padding: "0 10px", fontSize: 11.5 }}
                 >
                   {r}
                 </button>
@@ -348,94 +398,72 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             })}
           </div>
 
-          {/* Density quick switch (0 CU) */}
-          <select
-            value={deck.density}
-            onChange={(e) =>
-              onMutateDeck((prev) => ({ ...prev, density: e.target.value as DensityMode }))
-            }
-            className="rounded-lg border px-2 py-1 text-xs"
-            style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-            title={t.density}
-          >
-            {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-
-          {/* Layout Health Badge */}
+          {/* Unified Health + Usage Pill */}
           <button
             type="button"
-            onClick={() => setRightTab("design")}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
-            style={{
-              background: "var(--surface-0)",
-              borderColor: lintIssues.length > 0 ? "var(--warn)" : "var(--ok)",
-              color: lintIssues.length > 0 ? "var(--warn)" : "var(--ok)",
+            onClick={() => {
+              setShowExportMenu(false);
+              setShowStatusPopover((v) => !v);
             }}
+            className="cir-btn-ghost"
+            style={{ height: 34, padding: "0 12px" }}
+            title={isEn ? "Layout check & credit usage" : "排版状态与额度明细"}
           >
-            {lintIssues.length > 0 ? (
-              <>
-                <AlertTriangle className="h-3 w-3" />
-                {lintIssues.length} {t.healthIssues}
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-3 w-3" />
-                {t.healthOk}
-              </>
-            )}
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ background: lintIssues.length > 0 ? "var(--warn)" : "var(--ok)" }}
+            />
+            <span>
+              {lintIssues.length > 0
+                ? `${lintIssues.length} ${t.healthIssues}`
+                : t.healthOk}
+            </span>
+            <span style={{ color: "var(--border-strong)" }}>·</span>
+            <span style={{ color: "var(--ink-muted)" }}>{totalSessionCu} CU</span>
           </button>
 
-          {/* CU Ledger Pill */}
-          <button
-            type="button"
-            onClick={() => setShowLedger((v) => !v)}
-            className="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium"
-            style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-          >
-            {totalSessionCu} CU
-            {remainingCu !== null ? ` / ${remainingCu}` : ""}
-          </button>
-
-          {/* Delivery Actions */}
+          {/* Delivery Group */}
           <button
             type="button"
             onClick={onPresent}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="cir-btn-ghost"
+            style={{ height: 34, padding: "0 12px" }}
           >
             <Play className="h-3.5 w-3.5" />
-            {t.present}
+            <span>{t.present}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenShare}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="cir-btn-ghost"
+            style={{ height: 34, padding: "0 12px" }}
           >
             <Share2 className="h-3.5 w-3.5" />
-            {t.share}
+            <span>{t.share}</span>
           </button>
 
           <div className="relative">
             <button
               type="button"
               disabled={isExporting}
-              onClick={() => setShowExportMenu((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50"
-              style={{ background: "var(--brand-gradient)" }}
+              onClick={() => {
+                setShowStatusPopover(false);
+                setShowExportMenu((v) => !v);
+              }}
+              className="cir-btn cir-btn-sm"
             >
               <Download className="h-3.5 w-3.5" />
-              {isExporting ? t.exporting : locale === "en" ? "Export ▾" : "导出 ▾"}
+              <span>{isExporting ? t.exporting : isEn ? "Export" : "导出"}</span>
             </button>
             {showExportMenu && (
               <div
-                className="absolute right-0 top-9 z-40 w-52 overflow-hidden rounded-xl border py-1 text-xs shadow-xl"
-                style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
+                className="absolute right-0 top-10 z-40 w-60 overflow-hidden rounded-2xl border p-1.5 text-xs shadow-xl"
+                style={{
+                  background: "var(--surface-1)",
+                  borderColor: "var(--border-subtle)",
+                  boxShadow: "var(--shadow-composer)",
+                }}
               >
                 <button
                   type="button"
@@ -443,13 +471,15 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     setShowExportMenu(false);
                     onExportPptx();
                   }}
-                  className="flex w-full cursor-pointer flex-col px-3.5 py-2 text-left hover:bg-black/5"
+                  className="flex w-full cursor-pointer flex-col rounded-xl px-3 py-2.5 text-left transition hover:bg-black/[0.04]"
                 >
                   <span className="font-semibold">
-                    {locale === "en" ? "PowerPoint (.pptx)" : "原生可编辑 PowerPoint (.pptx)"}
+                    {isEn ? "PowerPoint (.pptx)" : "PowerPoint 文稿 (.pptx)"}
                   </span>
-                  <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                    {locale === "en" ? "Editable text, charts & notes" : "文字/图表/备注 1:1 可二次编辑"}
+                  <span className="mt-0.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Fully editable text, native charts & speaker notes"
+                      : "兼容 PowerPoint / WPS / Keynote，文字图表均可编辑"}
                   </span>
                 </button>
                 <button
@@ -458,13 +488,13 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     setShowExportMenu(false);
                     onExportPdf();
                   }}
-                  className="flex w-full cursor-pointer flex-col px-3.5 py-2 text-left hover:bg-black/5"
+                  className="flex w-full cursor-pointer flex-col rounded-xl px-3 py-2.5 text-left transition hover:bg-black/[0.04]"
                 >
                   <span className="font-semibold">
-                    {locale === "en" ? "Vector PDF (Print)" : "高清矢量 PDF（打印导出）"}
+                    {isEn ? "Vector PDF" : "高清矢量 PDF"}
                   </span>
-                  <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                    {locale === "en" ? "Crisp vector text & SVG charts" : "矢量排版与 SVG 图表零失真"}
+                  <span className="mt-0.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn ? "Print-ready crisp typography & charts" : "高清矢量排版，适合打印与邮件附件"}
                   </span>
                 </button>
                 <button
@@ -473,13 +503,13 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     setShowExportMenu(false);
                     onExportPngZip();
                   }}
-                  className="flex w-full cursor-pointer flex-col px-3.5 py-2 text-left hover:bg-black/5"
+                  className="flex w-full cursor-pointer flex-col rounded-xl px-3 py-2.5 text-left transition hover:bg-black/[0.04]"
                 >
                   <span className="font-semibold">
-                    {locale === "en" ? "High-Res PNG Pack (.zip)" : "高清图片包 PNG (.zip)"}
+                    {isEn ? "PNG Image Pack (.zip)" : "逐页高清图片 (.zip)"}
                   </span>
-                  <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                    {locale === "en" ? "Ready for social & mobile sharing" : "适合微信/小红书/LinkedIn 传播"}
+                  <span className="mt-0.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn ? "High-res images for social & mobile" : "适合微信、小红书或移动端直接分享"}
                   </span>
                 </button>
               </div>
@@ -487,31 +517,85 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           </div>
         </div>
 
-        {/* Expandable CU Ledger Popover */}
-        {showLedger && (
+        {/* Unified Health & Usage Popover */}
+        {showStatusPopover && (
           <div
-            className="absolute right-4 top-12 z-40 w-80 rounded-xl border p-3 text-xs shadow-xl"
-            style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
+            className="absolute right-4 top-13 z-40 w-80 rounded-2xl border p-4 text-xs"
+            style={{
+              background: "var(--surface-1)",
+              borderColor: "var(--border-subtle)",
+              boxShadow: "var(--shadow-composer)",
+            }}
           >
-            <div className="mb-2 flex items-center justify-between font-semibold">
-              <span>{t.cuSpent}: {totalSessionCu} CU</span>
-              <button type="button" onClick={() => setShowLedger(false)} className="cursor-pointer opacity-60">✕</button>
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[13px] font-semibold">
+                {isEn ? "Deck Status & Usage" : "排版检查与额度明细"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowStatusPopover(false)}
+                className="cursor-pointer rounded-full p-1 opacity-60 hover:bg-black/5 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowStatusPopover(false);
+                setRightTab("design");
+              }}
+              className="mb-3 flex w-full cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-left transition hover:border-[var(--border-strong)]"
+              style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
+            >
+              <span className="flex items-center gap-2 font-medium">
+                {lintIssues.length > 0 ? (
+                  <AlertTriangle className="h-3.5 w-3.5" style={{ color: "var(--warn)" }} />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" style={{ color: "var(--ok)" }} />
+                )}
+                {lintIssues.length > 0
+                  ? isEn
+                    ? `${lintIssues.length} layout suggestions`
+                    : `发现 ${lintIssues.length} 项排版优化建议`
+                  : isEn
+                    ? "All slides pass layout checks"
+                    : "所有页面排版密度与字号均正常"}
+              </span>
+              <span className="text-[11px]" style={{ color: "var(--signal)" }}>
+                {isEn ? "View" : "查看"}
+              </span>
+            </button>
+
+            <div className="mb-2 flex items-center justify-between text-[11.5px]">
+              <span style={{ color: "var(--ink-muted)" }}>{t.cuSpent}</span>
+              <strong>
+                {totalSessionCu} CU
+                {remainingCu !== null ? ` · ${t.cuRemaining} ${remainingCu}` : ""}
+              </strong>
+            </div>
+
             {ledger.length === 0 ? (
-              <div className="py-2 text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                0 CU spent this session (editing, themes, charts & export are free).
+              <div
+                className="rounded-xl px-3 py-2.5 text-[11.5px]"
+                style={{ background: "var(--surface-0)", color: "var(--ink-muted)" }}
+              >
+                {isEn
+                  ? "Manual editing, theme switches, charts, and exports never use credits."
+                  : "手动编辑文字、图表、切换主题和导出均不消耗额度。"}
               </div>
             ) : (
-              <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+              <div className="flex max-h-44 flex-col gap-1.5 overflow-y-auto">
                 {ledger.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between rounded border px-2 py-1.5 text-[11px]"
+                    className="flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[11px]"
                     style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                   >
                     <div>
-                      <div className="font-semibold">{item.action}</div>
-                      <div className="opacity-65">{item.model}</div>
+                      <div className="font-medium">{item.action}</div>
+                      <div className="opacity-60">{item.model}</div>
                     </div>
                     <strong>{item.cu} CU</strong>
                   </div>
@@ -526,7 +610,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Slide Navigator */}
         <aside
-          className="flex w-40 shrink-0 flex-col border-r lg:w-52"
+          className="flex w-44 shrink-0 flex-col border-r lg:w-52"
           style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
         >
           <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -538,26 +622,30 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 <div
                   key={s.id}
                   onClick={() => onSelectSlide(idx)}
-                  className="group cursor-pointer rounded-lg border p-1.5 transition"
-                  style={{
-                    background: isSelected ? "var(--brand-soft)" : "var(--surface-0)",
-                    borderColor: isSelected ? "var(--brand)" : "var(--border-subtle)",
-                  }}
+                  data-selected={isSelected}
+                  className="cir-card group cursor-pointer p-1.5"
+                  style={{ borderRadius: 12 }}
                 >
-                  <div className="mb-1 flex items-center justify-between px-0.5 text-[10px]">
-                    <span className="font-bold">
+                  <div className="mb-1 flex items-center justify-between px-1 text-[10.5px]">
+                    <span
+                      className="font-semibold"
+                      style={{ color: isSelected ? "var(--signal)" : "var(--ink-muted)" }}
+                    >
                       {String(idx + 1).padStart(2, "0")} · {LAYOUT_LABELS[locale][s.layout]}
                     </span>
                     <div className="flex items-center gap-1">
                       {annCount > 0 && (
-                        <span className="rounded bg-blue-600 px-1 text-[9px] text-white">
+                        <span
+                          className="rounded-full px-1.5 text-[9.5px] font-semibold text-white"
+                          style={{ background: "var(--signal)" }}
+                        >
                           {annCount}
                         </span>
                       )}
                       {hasErr && <AlertTriangle className="h-3 w-3 text-amber-500" />}
                     </div>
                   </div>
-                  <div className="pointer-events-none">
+                  <div className="pointer-events-none overflow-hidden rounded-[8px]">
                     <SlideCanvas
                       slide={s}
                       theme={theme}
@@ -568,14 +656,15 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       interactive={false}
                     />
                   </div>
-                  <div className="mt-1 hidden items-center justify-end gap-1 group-hover:flex">
+                  <div className="mt-1 hidden items-center justify-end gap-0.5 group-hover:flex">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         moveSlide(idx, -1);
                       }}
-                      className="rounded p-0.5 hover:bg-black/10"
+                      title={isEn ? "Move up" : "上移"}
+                      className="cursor-pointer rounded-full p-1 hover:bg-black/[0.06]"
                     >
                       <ArrowUp className="h-3 w-3" />
                     </button>
@@ -585,7 +674,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                         e.stopPropagation();
                         moveSlide(idx, 1);
                       }}
-                      className="rounded p-0.5 hover:bg-black/10"
+                      title={isEn ? "Move down" : "下移"}
+                      className="cursor-pointer rounded-full p-1 hover:bg-black/[0.06]"
                     >
                       <ArrowDown className="h-3 w-3" />
                     </button>
@@ -595,7 +685,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                         e.stopPropagation();
                         deleteSlide(idx);
                       }}
-                      className="rounded p-0.5 text-red-500 hover:bg-black/10"
+                      title={isEn ? "Delete slide" : "删除此页"}
+                      className="cursor-pointer rounded-full p-1 text-red-500 hover:bg-black/[0.06]"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -612,82 +703,91 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             <button
               type="button"
               onClick={addSlideAfter}
-              className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium"
-              style={{ borderColor: "var(--border-strong)" }}
+              className="cir-btn-ghost flex-1"
+              style={{ height: 34 }}
             >
               <Plus className="h-3.5 w-3.5" />
-              {t.addSlide}
+              <span>{t.addSlide}</span>
             </button>
             <button
               type="button"
               onClick={duplicateSlide}
-              title="Duplicate slide"
-              className="cursor-pointer rounded-lg border p-1.5"
-              style={{ borderColor: "var(--border-strong)" }}
+              title={isEn ? "Duplicate slide" : "复制当前页"}
+              className="cir-btn-ghost"
+              style={{ height: 34, width: 34, padding: 0 }}
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
           </div>
         </aside>
 
-        {/* Center 16:9 Stage + Speaker Notes */}
+        {/* Center Stage + Floating Cirrus Pill Pagination + Speaker Notes */}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-5">
+          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-5">
             {hasTruncatedStream && (
               <div
-                className="mb-3 flex w-full max-w-4xl items-center justify-between rounded-lg border px-3.5 py-2 text-xs"
-                style={{ borderColor: "var(--warn)", background: "var(--surface-1)" }}
+                className="mb-3 flex w-full max-w-4xl items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs"
+                style={{
+                  borderColor: "var(--warn)",
+                  background: "var(--surface-1)",
+                  boxShadow: "var(--shadow-card)",
+                }}
               >
                 <span>
-                  {locale === "en"
-                    ? "Generation reached maxTokens early — continue remaining slides without re-generating completed ones."
-                    : "流式生成触发输出上限，可续写剩余页面，不会重复消耗已完成页的额度。"}
+                  {isEn
+                    ? "Some slides are still remaining — click to finish drafting the rest."
+                    : "还有部分页面未生成完，点击即可接着补全剩余页面。"}
                 </span>
                 <button
                   type="button"
                   disabled={isBusyAi}
                   onClick={onContinueStream}
-                  className="cursor-pointer rounded-md px-3 py-1 font-semibold text-white"
-                  style={{ background: "var(--brand)" }}
+                  className="cir-btn cir-btn-sm"
                 >
-                  {t.continueRemaining}
+                  <span>{t.continueRemaining}</span>
+                  <CirArrowUpRight />
                 </button>
               </div>
             )}
 
             {exportCorsBlocked.length > 0 && (
               <div
-                className="mb-3 flex w-full max-w-4xl items-center justify-between rounded-lg border px-3.5 py-2 text-xs"
-                style={{ borderColor: "var(--warn)", background: "var(--surface-1)" }}
+                className="mb-3 flex w-full max-w-4xl items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs"
+                style={{
+                  borderColor: "var(--warn)",
+                  background: "var(--surface-1)",
+                  boxShadow: "var(--shadow-card)",
+                }}
               >
                 <span>
-                  {locale === "en"
-                    ? `${exportCorsBlocked.length} external image URL(s) blocked by CORS during export.`
-                    : `导出时有 ${exportCorsBlocked.length} 张外链图片被第三方 CORS 拦截未能嵌入。`}
+                  {isEn
+                    ? `${exportCorsBlocked.length} external image(s) restricted by source host during export.`
+                    : `有 ${exportCorsBlocked.length} 张外链图片受原网站防盗链限制，转存后即可完整嵌入导出。`}
                 </span>
                 <button
                   type="button"
                   onClick={() => onImportCorsImages(exportCorsBlocked)}
-                  className="cursor-pointer rounded-md px-3 py-1 font-semibold text-white"
-                  style={{ background: "var(--brand)" }}
+                  className="cir-btn cir-btn-sm"
                 >
-                  {locale === "en"
-                    ? `Fetch via Anna (~${exportCorsBlocked.length} CU)`
-                    : `托管到 Anna (~${exportCorsBlocked.length} CU)`}
+                  <span>{isEn ? "Save & Embed Images" : "一键转存图片"}</span>
                 </button>
               </div>
             )}
 
             {errorMessage && (
               <div
-                className="mb-3 w-full max-w-4xl rounded-lg border px-3.5 py-2 text-xs"
-                style={{ borderColor: "var(--danger)", color: "var(--danger)" }}
+                className="mb-3 w-full max-w-4xl rounded-2xl border px-4 py-2.5 text-xs"
+                style={{
+                  borderColor: "var(--danger)",
+                  color: "var(--danger)",
+                  background: "var(--surface-1)",
+                }}
               >
                 {errorMessage}
               </div>
             )}
 
-            <div className="w-full max-w-4xl">
+            <div key={slide.id} className="pd-slide-enter w-full max-w-4xl">
               <SlideCanvas
                 slide={slide}
                 theme={theme}
@@ -700,6 +800,56 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 onRequestImagePicker={onOpenImagePicker}
               />
             </div>
+
+            {/* Cirrus Floating Pill Pagination (Screenshot 2) */}
+            {deck.slides.length > 1 && (
+              <div className="mt-4">
+                <div className="cir-tabs" role="navigation" aria-label="Slide Pagination">
+                  <button
+                    type="button"
+                    disabled={safeIdx === 0}
+                    onClick={() => onSelectSlide(Math.max(0, safeIdx - 1))}
+                    className="cir-tab disabled:opacity-30"
+                    style={{ width: 30, padding: 0 }}
+                    aria-label={isEn ? "Previous slide" : "上一页"}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  {paginationIndices.map((idx, pos) => {
+                    const prevIdx = paginationIndices[pos - 1];
+                    const showEllipsis = prevIdx !== undefined && idx - prevIdx > 1;
+                    return (
+                      <React.Fragment key={idx}>
+                        {showEllipsis && (
+                          <span className="px-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                            …
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          data-active={idx === safeIdx}
+                          onClick={() => onSelectSlide(idx)}
+                          className="cir-tab"
+                          style={{ minWidth: 30, padding: "0 9px", fontSize: 12 }}
+                        >
+                          {idx + 1}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    disabled={safeIdx >= deck.slides.length - 1}
+                    onClick={() => onSelectSlide(Math.min(deck.slides.length - 1, safeIdx + 1))}
+                    className="cir-tab disabled:opacity-30"
+                    style={{ width: 30, padding: 0 }}
+                    aria-label={isEn ? "Next slide" : "下一页"}
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Speaker Notes Drawer */}
@@ -715,9 +865,9 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               >
                 {t.speakerNotes} {notesOpen ? "▾" : "▸"}
               </button>
-              <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                {t.estDuration}: ~{formatDuration(timing.perSlide[safeIdx] ?? 20)} · Total{" "}
-                {formatDuration(timing.total)}
+              <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                {t.estDuration}: ~{formatDuration(timing.perSlide[safeIdx] ?? 20)} ·{" "}
+                {isEn ? "Total" : "总计"} {formatDuration(timing.total)}
               </span>
             </div>
             {notesOpen && (
@@ -730,58 +880,76 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     speakerNotes: e.target.value,
                   }))
                 }
-                placeholder="Speaker notes exported into PowerPoint notes…"
-                className="w-full resize-none rounded-lg border px-3 py-1.5 text-xs outline-none"
+                placeholder={
+                  isEn
+                    ? "Add speaker notes (exported to PowerPoint notes & Presenter View)…"
+                    : "填写演讲提词备注（将同步导出到 PowerPoint 备注栏与演讲者视图）…"
+                }
+                className="w-full resize-none rounded-xl border px-3 py-2 text-xs leading-relaxed outline-none transition focus:border-[var(--signal)]"
                 style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
               />
             )}
           </div>
         </main>
 
-        {/* Right 3-Tab Inspector */}
+        {/* Right Self-Explanatory Inspector */}
         <aside
-          className="flex w-68 shrink-0 flex-col border-l lg:w-80"
+          className="flex w-72 shrink-0 flex-col border-l lg:w-80"
           style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
         >
+          {/* Cirrus Pill Tabs */}
           <div
-            className="grid grid-cols-3 border-b text-xs"
+            className="flex items-center justify-center border-b px-3 py-3"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            {[
-              { id: "layout", label: t.tabLayout },
-              {
-                id: "refine",
-                label:
-                  deck.annotations.length > 0
-                    ? `${t.tabRefine} (${deck.annotations.length})`
-                    : t.tabRefine,
-              },
-              { id: "design", label: t.tabDesign },
-            ].map((tb) => {
-              const active = rightTab === tb.id;
-              return (
-                <button
-                  key={tb.id}
-                  type="button"
-                  onClick={() => setRightTab(tb.id as typeof rightTab)}
-                  className="cursor-pointer border-b-2 py-2.5 text-[11px] font-semibold transition"
-                  style={{
-                    borderColor: active ? "var(--brand)" : "transparent",
-                    color: active ? "var(--brand)" : "var(--ink-muted)",
-                  }}
-                >
-                  {tb.label}
-                </button>
-              );
-            })}
+            <div className="cir-tabs w-full" role="tablist" aria-label="Inspector Tabs">
+              {[
+                { id: "layout", label: t.tabLayout, count: 0 },
+                { id: "refine", label: t.tabRefine, count: deck.annotations.length },
+                { id: "design", label: t.tabDesign, count: lintIssues.length },
+              ].map((tb) => {
+                const active = rightTab === tb.id;
+                return (
+                  <button
+                    key={tb.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-active={active}
+                    onClick={() => setRightTab(tb.id as typeof rightTab)}
+                    className="cir-tab flex-1"
+                  >
+                    <span>{tb.label}</span>
+                    {tb.count > 0 && (
+                      <span
+                        className="rounded-full px-1.5 text-[10px] font-semibold"
+                        style={{
+                          background: active ? "rgba(255,255,255,0.22)" : "var(--signal-soft)",
+                          color: active ? "var(--brand-fg)" : "var(--signal)",
+                        }}
+                      >
+                        {tb.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-            {/* TAB 1: LAYOUT, CHART DATA & IMAGE */}
+          <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
+            {/* TAB 1: LAYOUT, DENSITY, CHART DATA & MEDIA */}
             {rightTab === "layout" && (
               <>
-                <div>
-                  <div className="mb-1.5 font-semibold">{t.tabLayout} (0 CU)</div>
+                <section>
+                  <div className="mb-0.5 text-[13px] font-semibold">
+                    {isEn ? "Slide Layout" : "当前页版式"}
+                  </div>
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Switch structure instantly while preserving your text."
+                      : "点击切换排版结构，已写文字内容自动保留。"}
+                  </p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {ALL_LAYOUTS.map((l) => {
                       const sel = slide.layout === l;
@@ -790,62 +958,112 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           key={l}
                           type="button"
                           onClick={() => switchLayout(l)}
-                          className="cursor-pointer rounded-lg border px-2 py-1.5 text-[11px] font-medium transition"
-                          style={{
-                            background: sel ? "var(--brand-soft)" : "var(--surface-0)",
-                            borderColor: sel ? "var(--brand)" : "var(--border-subtle)",
-                            color: sel ? "var(--brand)" : "var(--ink-primary)",
-                          }}
+                          data-selected={sel}
+                          className="cir-card cursor-pointer px-2 py-2 text-center text-[11.5px] font-medium"
+                          style={{ borderRadius: 11 }}
                         >
                           {LAYOUT_LABELS[locale][l]}
                         </button>
                       );
                     })}
                   </div>
-                </div>
+                </section>
 
-                {/* Image button (for cover or image-split or any slide) */}
+                {/* Text Density Segmented Control (moved cleanly out of top bar) */}
+                <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="mb-0.5 text-[13px] font-semibold">{t.density}</div>
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Adjust typography scale across the whole deck."
+                      : "一键调节整份文稿的字号与留白比例。"}
+                  </p>
+                  <div className="cir-tabs w-full" role="tablist" aria-label={t.density}>
+                    {(["big-bold", "presenting", "reading"] as DensityMode[]).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        role="tab"
+                        aria-selected={deck.density === d}
+                        data-active={deck.density === d}
+                        onClick={() => onMutateDeck((prev) => ({ ...prev, density: d }))}
+                        className="cir-tab flex-1"
+                        style={{ padding: "0 6px", fontSize: 11.5 }}
+                      >
+                        {DENSITY_LABELS[locale][d]}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Image Picker Action Card */}
                 {(slide.layout === "image-split" || slide.layout === "cover") && (
-                  <button
-                    type="button"
-                    onClick={onOpenImagePicker}
-                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold transition hover:opacity-90"
-                    style={{
-                      background: "var(--surface-0)",
-                      borderColor: "var(--border-strong)",
-                    }}
-                  >
-                    <ImagePlus className="h-4 w-4" style={{ color: "var(--brand)" }} />
-                    {t.imageManage}
-                  </button>
+                  <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                    <button
+                      type="button"
+                      onClick={onOpenImagePicker}
+                      className="cir-card flex w-full cursor-pointer items-center gap-3 p-3 text-left"
+                    >
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                        style={{ background: "var(--signal-soft)", color: "var(--signal)" }}
+                      >
+                        <ImagePlus className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[12.5px] font-semibold">{t.imageManage}</span>
+                        <span
+                          className="mt-0.5 block text-[11px]"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          {isEn
+                            ? "Upload, paste URL, web search, or generate"
+                            : "本地上传、图片链接、在线搜图或 AI 生成"}
+                        </span>
+                      </span>
+                    </button>
+                  </section>
                 )}
 
                 {/* Native Chart Data Editor */}
                 {slide.layout === "chart" && slide.chart && (
-                  <div
-                    className="space-y-2.5 rounded-xl border p-3"
+                  <section
+                    className="space-y-3 rounded-2xl border p-3.5"
                     style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                   >
-                    <div className="font-semibold">{t.chartDataEditor}</div>
-                    <div className="flex gap-1.5">
+                    <div>
+                      <div className="text-[12.5px] font-semibold">{t.chartDataEditor}</div>
+                      <p className="mt-0.5 mb-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        {isEn
+                          ? "Changes update the canvas and exported PowerPoint chart."
+                          : "修改数值实时重绘，导出后仍为可编辑图表。"}
+                      </p>
+                    </div>
+
+                    <div className="cir-tabs w-full">
                       {(["bar", "line", "doughnut"] as ChartType[]).map((ct) => (
                         <button
                           key={ct}
                           type="button"
+                          data-active={slide.chart?.type === ct}
                           onClick={() =>
                             onUpdateSlide(slide.id, (prev) =>
                               prev.chart ? { ...prev, chart: { ...prev.chart, type: ct } } : prev,
                             )
                           }
-                          className="flex-1 cursor-pointer rounded border py-1 text-[11px] capitalize"
-                          style={{
-                            borderColor:
-                              slide.chart?.type === ct ? "var(--brand)" : "var(--border-subtle)",
-                            background:
-                              slide.chart?.type === ct ? "var(--brand-soft)" : "transparent",
-                          }}
+                          className="cir-tab flex-1 capitalize"
+                          style={{ height: 26, fontSize: 11.5 }}
                         >
-                          {ct}
+                          {ct === "bar"
+                            ? isEn
+                              ? "Bar"
+                              : "柱状"
+                            : ct === "line"
+                              ? isEn
+                                ? "Line"
+                                : "折线"
+                              : isEn
+                                ? "Donut"
+                                : "环形"}
                         </button>
                       ))}
                     </div>
@@ -859,7 +1077,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                             : prev,
                         )
                       }
-                      className="w-full rounded border px-2 py-1 text-xs"
+                      className="w-full rounded-xl border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--signal)]"
                       style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
                     />
 
@@ -867,9 +1085,11 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       <table className="w-full border-collapse text-[11px]">
                         <thead>
                           <tr>
-                            <th className="p-1 text-left opacity-70">Label</th>
+                            <th className="p-1 text-left font-medium opacity-65">
+                              {isEn ? "Label" : "类别"}
+                            </th>
                             {slide.chart.series.map((s, si) => (
-                              <th key={si} className="p-1 text-left opacity-70">
+                              <th key={si} className="p-1 text-left font-medium opacity-65">
                                 {s.name}
                               </th>
                             ))}
@@ -882,7 +1102,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                                 <input
                                   value={cat}
                                   onChange={(e) => updateChartCategory(ci, e.target.value)}
-                                  className="w-16 rounded border px-1 py-0.5"
+                                  className="w-16 rounded-lg border px-1.5 py-1 outline-none focus:border-[var(--signal)]"
                                   style={{
                                     background: "var(--surface-1)",
                                     borderColor: "var(--border-subtle)",
@@ -897,7 +1117,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                                     onChange={(e) =>
                                       updateChartValue(si, ci, Number(e.target.value))
                                     }
-                                    className="w-14 rounded border px-1 py-0.5"
+                                    className="w-14 rounded-lg border px-1.5 py-1 outline-none focus:border-[var(--signal)]"
                                     style={{
                                       background: "var(--surface-1)",
                                       borderColor: "var(--border-subtle)",
@@ -910,17 +1130,17 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                         </tbody>
                       </table>
                     </div>
-                  </div>
+                  </section>
                 )}
 
-                {/* Quick Citation Toggle for this slide */}
+                {/* Quick Citation Toggle */}
                 {deck.sources.length > 0 && (
-                  <div
-                    className="space-y-1.5 rounded-xl border p-3"
+                  <section
+                    className="space-y-2 rounded-2xl border p-3.5"
                     style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                   >
                     <div className="font-semibold">
-                      {locale === "en" ? "Slide Citations" : "本页关联出处"}
+                      {isEn ? "Slide Citations" : "本页标注来源"}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {deck.sources.map((src) => {
@@ -937,11 +1157,11 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                                   : [...prev.citationIds, src.id],
                               }))
                             }
-                            className="cursor-pointer rounded border px-2 py-0.5 text-[11px] font-medium"
+                            className="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition"
                             style={{
-                              background: linked ? "var(--brand-soft)" : "transparent",
+                              background: linked ? "var(--brand)" : "var(--surface-1)",
                               borderColor: linked ? "var(--brand)" : "var(--border-subtle)",
-                              color: linked ? "var(--brand)" : "var(--ink-muted)",
+                              color: linked ? "var(--brand-fg)" : "var(--ink-secondary)",
                             }}
                           >
                             [{src.id}]
@@ -949,59 +1169,94 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                         );
                       })}
                     </div>
-                  </div>
+                  </section>
                 )}
               </>
             )}
 
-            {/* TAB 2: CROSS-SLIDE BATCH ANNOTATIONS & QUICK REFINE */}
+            {/* TAB 2: CLEAR AI POLISH & BATCH REVISION NOTES */}
             {rightTab === "refine" && (
               <>
-                <div
-                  className="space-y-2.5 rounded-xl border p-3"
-                  style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-                >
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <MessageSquarePlus className="h-4 w-4" style={{ color: "var(--brand)" }} />
+                {/* Self-Explanatory Quick Refine Cards */}
+                <section>
+                  <div className="mb-0.5 text-[13px] font-semibold">{t.quickRefine}</div>
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Polishes this slide and shows a before/after preview before applying."
+                      : "只改当前这一页，改完后弹出左右对比窗口供你确认。"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {quickRefineItems.map((item) => (
+                      <button
+                        key={item.action}
+                        type="button"
+                        disabled={isBusyAi}
+                        onClick={() => onQuickRefine(item.action)}
+                        className="cir-card flex cursor-pointer flex-col p-2.5 text-left disabled:opacity-45"
+                        style={{ borderRadius: 12 }}
+                      >
+                        <span className="text-[12.5px] font-semibold">{item.title}</span>
+                        <span
+                          className="mt-1 text-[11px] leading-snug"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          {item.desc}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Cross-Slide Revision Queue */}
+                <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="mb-0.5 flex items-center gap-1.5 text-[13px] font-semibold">
+                    <MessageSquarePlus className="h-3.5 w-3.5" style={{ color: "var(--signal)" }} />
                     <span>
-                      {locale === "en"
-                        ? `Pin Note on Slide ${safeIdx + 1}`
-                        : `给第 ${safeIdx + 1} 页添加批注`}
+                      {isEn ? "Multi-Slide Revision Notes" : "跨页批注，一次打包改稿"}
                     </span>
                   </div>
-                  <textarea
-                    rows={3}
-                    value={annotationDraft}
-                    onChange={(e) => setAnnotationDraft(e.target.value)}
-                    placeholder={t.addAnnotationPlaceholder}
-                    className="w-full resize-none rounded-lg border p-2 text-xs outline-none"
-                    style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
-                  />
-                  <button
-                    type="button"
-                    disabled={!annotationDraft.trim()}
-                    onClick={addAnnotation}
-                    className="w-full cursor-pointer rounded-lg border py-1.5 font-semibold disabled:opacity-40"
-                    style={{ borderColor: "var(--brand)", color: "var(--brand)" }}
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? `Pin notes on Slide ${safeIdx + 1} or other slides, then apply them all together.`
+                      : `先给第 ${safeIdx + 1} 页或其他页面记下修改意见，全部写完后再统一修改。`}
+                  </p>
+                  <div
+                    className="space-y-2.5 rounded-2xl border p-3"
+                    style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                   >
-                    {t.addAnnotationBtn}
-                  </button>
-                </div>
+                    <textarea
+                      rows={3}
+                      value={annotationDraft}
+                      onChange={(e) => setAnnotationDraft(e.target.value)}
+                      placeholder={t.addAnnotationPlaceholder}
+                      className="w-full resize-none rounded-xl border p-2.5 text-xs leading-relaxed outline-none focus:border-[var(--signal)]"
+                      style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!annotationDraft.trim()}
+                      onClick={addAnnotation}
+                      className="cir-btn-ghost w-full"
+                      style={{ height: 34 }}
+                    >
+                      <span>{t.addAnnotationBtn}</span>
+                    </button>
+                  </div>
+                </section>
 
-                {/* Queued Annotations Across All Slides */}
                 {deck.annotations.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="font-semibold">
-                      {locale === "en"
-                        ? `Annotation Queue (${deck.annotations.length})`
-                        : `待批改队列（${deck.annotations.length} 条）`}
+                  <section className="space-y-2">
+                    <div className="text-[12px] font-semibold">
+                      {isEn
+                        ? `Queued Notes (${deck.annotations.length})`
+                        : `待改清单（${deck.annotations.length} 条）`}
                     </div>
                     {deck.annotations.map((ann) => {
                       const idx = deck.slides.findIndex((s) => s.id === ann.slideId);
                       return (
                         <div
                           key={ann.id}
-                          className="flex items-start justify-between gap-2 rounded-lg border p-2 text-[11px]"
+                          className="flex items-start justify-between gap-2 rounded-xl border p-2.5 text-[11.5px]"
                           style={{
                             background: "var(--surface-0)",
                             borderColor: "var(--border-subtle)",
@@ -1010,10 +1265,10 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           <button
                             type="button"
                             onClick={() => idx >= 0 && onSelectSlide(idx)}
-                            className="cursor-pointer text-left"
+                            className="cursor-pointer text-left leading-relaxed"
                           >
-                            <span className="font-bold" style={{ color: "var(--brand)" }}>
-                              Slide {idx + 1}:
+                            <span className="font-semibold" style={{ color: "var(--signal)" }}>
+                              {isEn ? `Slide ${idx + 1}:` : `第 ${idx + 1} 页：`}
                             </span>{" "}
                             {ann.note}
                           </button>
@@ -1025,9 +1280,9 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                                 annotations: prev.annotations.filter((a) => a.id !== ann.id),
                               }))
                             }
-                            className="cursor-pointer opacity-60 hover:opacity-100"
+                            className="cursor-pointer rounded-full p-0.5 opacity-55 hover:opacity-100"
                           >
-                            ✕
+                            <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       );
@@ -1037,63 +1292,36 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       type="button"
                       disabled={isBusyAi}
                       onClick={onRunBatchAnnotations}
-                      className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold text-white disabled:opacity-50"
-                      style={{ background: "var(--brand)" }}
+                      className="cir-btn w-full"
                     >
-                      <Sparkles className="h-4 w-4" />
-                      {isBusyAi
-                        ? "..."
-                        : `${t.applyBatchBtn} (${deck.annotations.length})`}
+                      <span>
+                        {isBusyAi
+                          ? isEn
+                            ? "Revising…"
+                            : "正在改稿…"
+                          : `${t.applyBatchBtn} (${deck.annotations.length})`}
+                      </span>
+                      <CirArrowUpRight />
                     </button>
                     <p className="m-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
                       {t.applyBatchSub}
                     </p>
-                  </div>
+                  </section>
                 )}
-
-                {/* Quick Single-Slide Refine */}
-                <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
-                  <div className="mb-2 flex items-center gap-1.5 font-semibold">
-                    <Wand2 className="h-3.5 w-3.5" style={{ color: "var(--brand)" }} />
-                    <span>{t.quickRefine}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        ["concise", t.refineConcise],
-                        ["expand", t.refineExpand],
-                        ["executive", t.refineExecutive],
-                        ["takeaway", t.refineTakeaway],
-                      ] as Array<[QuickRefineAction, string]>
-                    ).map(([action, label]) => (
-                      <button
-                        key={action}
-                        type="button"
-                        disabled={isBusyAi}
-                        onClick={() => onQuickRefine(action)}
-                        className="cursor-pointer rounded-lg border px-2.5 py-2 text-xs font-medium transition hover:opacity-85 disabled:opacity-45"
-                        style={{
-                          background: "var(--surface-0)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </>
             )}
 
-            {/* TAB 3: THEME, BRAND EXTRACTOR & LIVE LINTER */}
+            {/* TAB 3: VISUAL STYLE, BRAND MATCHING & LAYOUT CHECK */}
             {rightTab === "design" && (
               <>
-                <div>
-                  <div className="mb-2 flex items-center gap-1.5 font-semibold">
-                    <Palette className="h-3.5 w-3.5" style={{ color: "var(--brand)" }} />
-                    <span>{t.themeLabel} (0 CU)</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                <section>
+                  <div className="mb-0.5 text-[13px] font-semibold">{t.themeLabel}</div>
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Switch palette across all slides instantaneously."
+                      : "一键更换整份演示文稿的色彩风格。"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
                     {[
                       ...BUILT_IN_THEMES,
                       ...(deck.customTheme ? [deck.customTheme] : []),
@@ -1106,14 +1334,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           onClick={() =>
                             onMutateDeck((prev) => ({ ...prev, themeId: th.id }))
                           }
-                          className="flex cursor-pointer items-center gap-2 rounded-lg border p-2 text-left text-[11px]"
-                          style={{
-                            background: "var(--surface-0)",
-                            borderColor: sel ? "var(--brand)" : "var(--border-subtle)",
-                          }}
+                          data-selected={sel}
+                          className="cir-card flex cursor-pointer items-center gap-2 p-2 text-left text-[11.5px]"
+                          style={{ borderRadius: 12 }}
                         >
                           <span
-                            className="flex h-4 w-4 shrink-0 items-center justify-center rounded border"
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border"
                             style={{ background: th.bg, borderColor: th.border }}
                           >
                             <span
@@ -1121,22 +1347,28 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                               style={{ background: th.accent }}
                             />
                           </span>
-                          <span className="truncate">
-                            {locale === "en" ? th.name : th.nameZh}
+                          <span className="truncate font-medium">
+                            {isEn ? th.name : th.nameZh}
                           </span>
+                          {sel && (
+                            <Check
+                              className="ml-auto h-3.5 w-3.5 shrink-0"
+                              style={{ color: "var(--signal)" }}
+                            />
+                          )}
                         </button>
                       );
                     })}
                   </div>
 
-                  <div className="mt-2.5 flex flex-col gap-1.5">
+                  <div className="mt-3 grid grid-cols-1 gap-2">
                     <button
                       type="button"
                       onClick={() => logoInputRef.current?.click()}
-                      className="cursor-pointer rounded-lg border py-1.5 text-[11px] font-medium"
-                      style={{ borderColor: "var(--border-strong)" }}
+                      className="cir-btn-ghost w-full"
+                      style={{ height: 34 }}
                     >
-                      {t.uploadLogo}
+                      <span>{t.uploadLogo}</span>
                     </button>
                     <input
                       ref={logoInputRef}
@@ -1148,10 +1380,10 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     <button
                       type="button"
                       onClick={() => pptxThemeInputRef.current?.click()}
-                      className="cursor-pointer rounded-lg border py-1.5 text-[11px] font-medium"
-                      style={{ borderColor: "var(--border-strong)" }}
+                      className="cir-btn-ghost w-full"
+                      style={{ height: 34 }}
                     >
-                      {t.uploadPptxTheme}
+                      <span>{t.uploadPptxTheme}</span>
                     </button>
                     <input
                       ref={pptxThemeInputRef}
@@ -1161,20 +1393,22 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       onChange={(e) => void handlePptxThemeExtract(e.target.files?.[0])}
                     />
                   </div>
-                </div>
+                </section>
 
-                {/* Live Slide Linter */}
-                <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
-                  <div className="mb-2 flex items-center justify-between font-semibold">
-                    <span>Slide Linter (0 CU)</span>
+                {/* Live Layout Check */}
+                <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[13px] font-semibold">
+                      {isEn ? "Layout Check" : "实时排版检查"}
+                    </span>
                     {slideIssues.some((i) => i.autoFixable) && (
                       <button
                         type="button"
                         onClick={() =>
                           onUpdateSlide(slide.id, (prev) => autoFixSlide(prev, deck.density))
                         }
-                        className="cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold text-white"
-                        style={{ background: "var(--brand)" }}
+                        className="cir-btn cir-btn-sm"
+                        style={{ height: 28, padding: "0 10px", fontSize: 11 }}
                       >
                         {t.autoFix}
                       </button>
@@ -1182,34 +1416,45 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   </div>
                   {lintIssues.length === 0 ? (
                     <div
-                      className="rounded-lg border p-3 text-[11px]"
-                      style={{ borderColor: "var(--ok)", color: "var(--ok)" }}
+                      className="flex items-center gap-2 rounded-2xl border p-3 text-[11.5px]"
+                      style={{
+                        background: "var(--surface-0)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ok)",
+                      }}
                     >
-                      ✓ All slides pass overflow, density, and claim-title checks.
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>
+                        {isEn
+                          ? "Every slide looks balanced and readable."
+                          : "所有页面字数、溢出与标题结构均表现良好。"}
+                      </span>
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       {lintIssues.map((issue, idx) => (
                         <button
                           key={idx}
                           type="button"
                           onClick={() => onSelectSlide(issue.slideIndex)}
-                          className="w-full cursor-pointer rounded-lg border p-2 text-left text-[11px]"
+                          className="cir-card w-full cursor-pointer p-2.5 text-left text-[11.5px]"
                           style={{
-                            background: "var(--surface-0)",
+                            borderRadius: 12,
                             borderColor:
                               issue.severity === "error" ? "var(--danger)" : "var(--warn)",
                           }}
                         >
                           <div className="font-semibold">
-                            Slide {issue.slideIndex + 1} · {issue.code}
+                            {isEn ? `Slide ${issue.slideIndex + 1}` : `第 ${issue.slideIndex + 1} 页`}
                           </div>
-                          <div className="mt-0.5 opacity-80">{issue.detail}</div>
+                          <div className="mt-0.5 leading-snug" style={{ color: "var(--ink-muted)" }}>
+                            {issue.detail}
+                          </div>
                         </button>
                       ))}
                     </div>
                   )}
-                </div>
+                </section>
               </>
             )}
           </div>
