@@ -10,13 +10,16 @@ import {
   buildContinuePrompt,
   buildDeckStreamPrompt,
   buildOutlinePrompt,
+  buildQaCoachPrompt,
   buildSingleSlideRefinePrompt,
   createSlideStreamParser,
   getQuickRefineInstruction,
   parseBatchRevisionResponse,
   parseOutlineResponse,
+  parseQaCoachResponse,
   type QuickRefineAction,
 } from "../domain/prompts/prompts";
+import type { CoachPersona, QaDefenseItem } from "../domain/analysis/storyAnalysis";
 import {
   createBlankDeck,
   createId,
@@ -151,13 +154,84 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     };
   }, [host]);
 
-  const handleLoadDemo = (showcaseId: ShowcaseId = "executive-review") => {
+  const handleLoadDemo = (showcaseId: ShowcaseId = "executive-review", overrideThemeId?: string) => {
     setErrorMessage(null);
     setPendingOutline(null);
     setTruncatedOutline(null);
     setExportCorsBlocked([]);
-    store.openDeck(createShowcaseDeck(showcaseId, locale));
+    const demo = createShowcaseDeck(showcaseId, locale);
+    store.openDeck(overrideThemeId ? { ...demo, themeId: overrideThemeId } : demo);
   };
+
+  const handleTranscribeAudio = useCallback(
+    async (args: {
+      audioBase64: string;
+      format: "webm" | "m4a" | "ogg" | "wav" | "mp3";
+      language?: string;
+    }) => {
+      if (!host) throw new Error("not_implemented");
+      const res = await host.transcribeAudio(args);
+      if (res.quotaConsumed > 0) {
+        store.recordCu({
+          action: "Voice Input",
+          model: "anna.audio.transcribe",
+          cu: res.quotaConsumed,
+        });
+      }
+      return res.text;
+    },
+    [host, store],
+  );
+
+  const handleSpeakNotes = useCallback(
+    async (text: string) => {
+      if (!host) throw new Error("not_implemented");
+      const res = await host.speakText({
+        text,
+        language: locale === "en" ? "en" : "zh",
+      });
+      if (res.quotaConsumed > 0) {
+        store.recordCu({
+          action: "Voice Rehearsal",
+          model: "anna.audio.speak",
+          cu: res.quotaConsumed,
+        });
+      }
+      return res.audioUrl;
+    },
+    [host, locale, store],
+  );
+
+  const handleGenerateQaCoach = useCallback(
+    async (persona: CoachPersona): Promise<QaDefenseItem[]> => {
+      if (!host || !store.deck) return [];
+      setIsGenerating(true);
+      setErrorMessage(null);
+      try {
+        const { systemPrompt, userPrompt } = buildQaCoachPrompt(store.deck, persona, locale);
+        const res = await host.llmComplete({
+          systemPrompt,
+          messages: [{ role: "user", content: userPrompt }],
+          maxTokens: 1600,
+          temperature: 0.45,
+        });
+        store.recordCu({
+          action: `Q&A Coach (${persona})`,
+          model: res.model,
+          inputTokens: res.inputTokens,
+          outputTokens: res.outputTokens,
+          cu: res.quotaConsumed,
+        });
+        return parseQaCoachResponse(res.text, store.deck.slides.length);
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+        return [];
+      } finally {
+        setIsGenerating(false);
+      }
+    },
+    [host, locale, store],
+  );
 
   const handleCreateBlank = (aspectRatio: AspectRatio, themeId: string) => {
     setErrorMessage(null);
@@ -626,6 +700,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             onLoadDemo={handleLoadDemo}
             onCreateBlank={handleCreateBlank}
             onGenerateOutline={handleGenerateOutline}
+            onTranscribeAudio={handleTranscribeAudio}
             onOpenDeck={(id) => void store.openDeckById(id)}
             onDeleteDeck={(id) => void store.deleteDeckById(id)}
           />
@@ -688,6 +763,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             onRunBatchAnnotations={() => void handleRunBatchAnnotations()}
             onQuickRefine={(action) => void handleQuickRefine(action)}
             onContinueStream={() => void handleContinueRemaining()}
+            onSpeakNotes={handleSpeakNotes}
+            onGenerateQaCoach={handleGenerateQaCoach}
           />
         )}
       </div>
@@ -729,10 +806,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
 
       {showPresenter && activeDeck && (
         <PresenterView
+          locale={locale}
           deck={activeDeck}
           theme={activeTheme}
           initialIndex={store.activeSlideIndex}
           imagePreviewUrls={store.imagePreviewUrls}
+          onSpeakNotes={handleSpeakNotes}
           onClose={() => setShowPresenter(false)}
         />
       )}

@@ -12,6 +12,7 @@ import {
   type SlideAnnotation,
   type SlideAST,
 } from "../schema/deck";
+import type { CoachPersona, QaDefenseItem } from "../analysis/storyAnalysis";
 
 export interface OutlinePromptInput {
   topic: string;
@@ -400,4 +401,72 @@ export function getQuickRefineInstruction(action: QuickRefineAction, layout: Lay
     case "takeaway":
       return `Add a sharp synthesis takeaway/callout suited to layout "${layout}".`;
   }
+}
+
+export function buildQaCoachPrompt(
+  deck: Deck,
+  persona: CoachPersona,
+  locale: "zh-CN" | "en",
+): { systemPrompt: string; userPrompt: string } {
+  const personaDesc: Record<CoachPersona, string> = {
+    investor: "a sharp Series A/B VC partner probing unit economics, moat, and downside risks",
+    executive: "a skeptical C-level executive probing ROI, budget trade-offs, and cross-team ownership",
+    academic: "a rigorous thesis/peer-review committee member probing methodology, baselines, and failure modes",
+    technical: "a principal systems architect probing scalability, latency, failure modes, and security",
+  };
+  const slideDigest = deck.slides
+    .map((s, idx) => {
+      const facts = [
+        ...(s.bullets ?? []),
+        ...(s.metrics?.map((m) => `${m.label}: ${m.value} ${m.delta ?? ""}`) ?? []),
+        s.chart ? `Chart(${s.chart.title}: ${s.chart.categories.join("/")})` : "",
+        s.takeaway ?? "",
+      ]
+        .filter(Boolean)
+        .slice(0, 4)
+        .join("; ");
+      return `Slide ${idx + 1} [${s.layout}]: ${s.title}${facts ? ` — ${facts}` : ""}`;
+    })
+    .join("\n");
+
+  const systemPrompt = [
+    `You are ${personaDesc[persona]}.`,
+    "Return ONLY valid minified JSON with no markdown fences.",
+    locale === "en"
+      ? "Write all questions, intents, and suggested answers in concise executive English."
+      : "所有提问、意图解析和高分应答话术请全部使用精炼自然的简体中文。",
+    'Return JSON: {"questions":[{"slideIndex":0,"question":"...","intent":"1 short sentence","suggestedAnswer":"2 crisp defense sentences"}]}',
+    "Generate 4 high-impact, specific tough questions referencing real slide numbers (0-based slideIndex) and exact claims/numbers from the deck.",
+  ].join("\n");
+
+  const userPrompt = [
+    "[PRISMDECK_QA_COACH]",
+    `Deck: ${deck.title}`,
+    "Slides:",
+    slideDigest,
+  ].join("\n");
+
+  return { systemPrompt, userPrompt };
+}
+
+export function parseQaCoachResponse(rawText: string, slideCount: number): QaDefenseItem[] {
+  const jsonStr = extractFirstJsonObject(rawText);
+  const parsed = JSON.parse(jsonStr) as { questions?: Array<Record<string, unknown>> };
+  const list = Array.isArray(parsed.questions) ? parsed.questions : [];
+  return list
+    .filter((q) => q && typeof q === "object" && typeof q.question === "string")
+    .slice(0, 6)
+    .map((q, idx) => {
+      const rawIdx = Number(q.slideIndex ?? 0);
+      const safeIdx = Number.isFinite(rawIdx)
+        ? Math.max(0, Math.min(Math.max(0, slideCount - 1), Math.round(rawIdx)))
+        : 0;
+      return {
+        id: `qa-ai-${idx + 1}-${Date.now().toString(36)}`,
+        slideIndex: safeIdx,
+        question: String(q.question).trim(),
+        intent: String(q.intent ?? "").trim(),
+        suggestedAnswer: String(q.suggestedAnswer ?? "").trim(),
+      };
+    });
 }

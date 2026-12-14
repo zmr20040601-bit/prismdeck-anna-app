@@ -569,11 +569,111 @@ body,
   animation: cirPopoverIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Floating Vertical Pill Icon Dock (Cirrus Signature) */
+.cir-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 999px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(14, 17, 22, 0.04), 0 18px 36px -18px rgba(14, 17, 22, 0.16);
+}
+
+.cir-dock__item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cir-dock__item:hover {
+  color: var(--ink-primary);
+  background: var(--surface-2);
+}
+
+.cir-dock__item[data-active="true"] {
+  background: var(--brand);
+  color: var(--brand-fg);
+  box-shadow: 0 8px 18px -10px rgba(14, 17, 22, 0.52);
+}
+
+/* Tactile Scrubbing Timeline Slider */
+.cir-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  outline: none;
+  cursor: pointer;
+}
+
+.cir-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--brand);
+  border: 2px solid var(--surface-1);
+  box-shadow: 0 1px 4px rgba(14, 17, 22, 0.3);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cir-scrubber::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+/* Live Voice Recording Equalizer Bars */
+@keyframes voiceEq {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.cir-voice-bar {
+  width: 2.5px;
+  height: 12px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: voiceEq 780ms ease-in-out infinite;
+}
+
+.cir-voice-bar:nth-child(2) {
+  animation-delay: 140ms;
+}
+
+.cir-voice-bar:nth-child(3) {
+  animation-delay: 280ms;
+}
+
+.cir-voice-bar:nth-child(4) {
+  animation-delay: 420ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pd-lift,
   .pd-slide-enter,
   .pd-showcase-swap,
   .cir-popover,
+  .cir-voice-bar,
   .pd-logo-animated,
   .pd-logo-facet,
   .pd-logo-beam,

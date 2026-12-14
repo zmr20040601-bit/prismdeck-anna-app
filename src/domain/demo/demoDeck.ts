@@ -291,21 +291,94 @@ export type ShowcaseId =
   | "startup-pitch"
   | "product-launch"
   | "tech-paper"
-  | "data-insights";
+  | "data-insights"
+  | "course-lecture"
+  | "consulting-proposal"
+  | "brand-campaign";
 
 export interface ShowcaseMeta {
   id: ShowcaseId;
   labelZh: string;
   labelEn: string;
+  category: "executive" | "tech" | "creative" | "academic" | "finance";
   themeId: string;
+  promptSeedZh: string;
+  promptSeedEn: string;
 }
 
 export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
-  { id: "startup-pitch", labelZh: "创业融资路演", labelEn: "Startup Pitch", themeId: "obsidian-tech" },
-  { id: "executive-review", labelZh: "季度业务复盘", labelEn: "Q3 Business Review", themeId: "swiss-editorial" },
-  { id: "product-launch", labelZh: "新品发布演讲", labelEn: "Product Keynote", themeId: "aurora-studio" },
-  { id: "tech-paper", labelZh: "技术论文分享", labelEn: "Research & Paper", themeId: "academic-paper" },
-  { id: "data-insights", labelZh: "行业数据洞察", labelEn: "Data & Insights", themeId: "midnight-finance" },
+  {
+    id: "startup-pitch",
+    labelZh: "创业融资路演",
+    labelEn: "Startup Pitch",
+    category: "finance",
+    themeId: "obsidian-tech",
+    promptSeedZh: "新能源 AI 调度平台 A 轮融资路演：行业痛点、核心技术壁垒、商业化增速与融资规划",
+    promptSeedEn: "Series A pitch deck for an AI energy optimization platform covering traction, moat, and use of funds",
+  },
+  {
+    id: "executive-review",
+    labelZh: "季度业务复盘",
+    labelEn: "Q3 Business Review",
+    category: "executive",
+    themeId: "swiss-editorial",
+    promptSeedZh: "Q3 产品增长与经营复盘汇报：核心 KPI 达成、增长归因、关键挑战与 Q4 决策事项",
+    promptSeedEn: "Q3 product growth and operating review: core KPIs, retention drivers, and Q4 strategic decisions",
+  },
+  {
+    id: "product-launch",
+    labelZh: "新品发布演讲",
+    labelEn: "Product Keynote",
+    category: "tech",
+    themeId: "monochrome-noir",
+    promptSeedZh: "新一代智能协作套件 3.0 发布会主题演讲：设计理念、性能突破与典型应用场景",
+    promptSeedEn: "Flagship keynote launching version 3.0 creative workspace: core breakthroughs and live workflow demos",
+  },
+  {
+    id: "tech-paper",
+    labelZh: "技术论文分享",
+    labelEn: "Research & Paper",
+    category: "academic",
+    themeId: "academic-paper",
+    promptSeedZh: "自适应稀疏注意力论文组会分享：问题背景、方法创新、基准对比与消融实验结论",
+    promptSeedEn: "Research paper talk on adaptive sparse attention: motivation, architecture, benchmarks, and ablations",
+  },
+  {
+    id: "data-insights",
+    labelZh: "行业数据洞察",
+    labelEn: "Data & Insights",
+    category: "finance",
+    themeId: "midnight-finance",
+    promptSeedZh: "2026 亚太企业 AI 预算与回报洞察报告：市场规模、预算结构拆解与头部企业 ROI 对比",
+    promptSeedEn: "2026 APAC enterprise AI budget insights: spending mix, payback period, and top-quartile ROI",
+  },
+  {
+    id: "course-lecture",
+    labelZh: "高校专题教学",
+    labelEn: "Course Lecture",
+    category: "academic",
+    themeId: "forest-monograph",
+    promptSeedZh: "深度学习核心专题课程讲义：从第一性原理讲透自注意力机制的几何直觉与计算步骤",
+    promptSeedEn: "Graduate seminar lecture explaining self-attention mechanisms from first principles with step-by-step intuition",
+  },
+  {
+    id: "consulting-proposal",
+    labelZh: "咨询战略提案",
+    labelEn: "Strategy Proposal",
+    category: "executive",
+    themeId: "executive-slate",
+    promptSeedZh: "全球供应链韧性升级与降本增效战略提案：痛点诊断、三大抓手收益测算与 12 个月路线图",
+    promptSeedEn: "Management consulting proposal for global supply chain resilience: levers, ROI table, and 12-month roadmap",
+  },
+  {
+    id: "brand-campaign",
+    labelZh: "品牌营销策划",
+    labelEn: "Brand Playbook",
+    category: "creative",
+    themeId: "sunset-atelier",
+    promptSeedZh: "2026 秋季新消费品牌全渠道整合营销策划案：品牌主张升级、达人矩阵与 6 周投放转化目标",
+    promptSeedEn: "Autumn 2026 omnichannel brand launch playbook: creative positioning, creator seeding, and ROAS targets",
+  },
 ];
 
 export function createShowcaseDeck(id: ShowcaseId, locale: "zh-CN" | "en"): Deck {
@@ -535,6 +608,201 @@ export function createShowcaseDeck(id: ShowcaseId, locale: "zh-CN" | "en"): Deck
             : ["128K 长度下解码吞吐提升 4.3 倍", "仅需 12M 参数轻量路由头，无需重训基座模型"],
           speakerNotes: "用柱状图直观呈现长上下文加速比。",
           citationIds: ["S1"],
+        },
+      ],
+    };
+  }
+
+  if (id === "course-lecture") {
+    return {
+      id: `showcase-course-${locale}`,
+      title: isEn ? "Visualizing Attention Mechanisms From First Principles" : "从第一性原理看懂注意力机制与 Transformer",
+      subtitle: isEn ? "Graduate seminar deck · intuition, geometry, and practice" : "高校核心专题讲义 · 几何直觉、公式拆解与工程案例",
+      scenario: "academic",
+      language: locale,
+      density: "presenting",
+      aspectRatio: "16:9",
+      themeId: "forest-monograph",
+      createdAt: now,
+      updatedAt: now,
+      sources: [],
+      annotations: [],
+      slides: [
+        {
+          id: "course-1",
+          layout: "cover",
+          eyebrow: isEn ? "WEEK 06 · DEEP LEARNING SEMINAR" : "第 06 讲 · 深度学习专题课程",
+          title: isEn
+            ? "Self-Attention Replaces Fixed Recurrence With Dynamic Content-Based Routing"
+            : "自注意力机制用动态内容路由取代了串行循环记忆",
+          subtitle: isEn ? "Why Q/K/V dot products unlock parallel training and long-range reasoning" : "从 Q/K/V 相似度几何直觉到长上下文并行训练全解",
+          speakerNotes: "先抛出一句核心结论，再进入概念对比与步骤推演。",
+          citationIds: [],
+        },
+        {
+          id: "course-2",
+          layout: "two-column",
+          title: isEn
+            ? "RNNs Compress History Into One Bottleneck While Attention Connects Every Token Directly"
+            : "RNN 将历史压缩为单一瓶颈，而自注意力在任意词元间建立直连通道",
+          leftTitle: isEn ? "Recurrent Networks (RNN / LSTM)" : "循环神经网络（RNN / LSTM）",
+          leftPoints: isEn
+            ? ["O(n) sequential steps block GPU parallelism", "Information decays over long token distances", "Fixed hidden state size caps memory bandwidth"]
+            : ["必须按时间步串行计算，难以充分利用 GPU 并行", "远距离依赖存在梯度衰减与记忆稀释", "固定维度隐状态限制信息容量"],
+          rightTitle: isEn ? "Scaled Dot-Product Attention" : "缩放点积自注意力",
+          rightPoints: isEn
+            ? ["O(1) path length between any two positions", "All tokens compute projections in parallel", "Multi-head subspaces capture syntax and semantics jointly"]
+            : ["任意两个位置之间信息路径长度恒为 O(1)", "整句序列一次性矩阵并行计算", "多头子空间同时捕捉句法与语义关联"],
+          speakerNotes: "对比左右两栏，帮学生一眼建立结构差异直觉。",
+          citationIds: [],
+        },
+        {
+          id: "course-3",
+          layout: "timeline",
+          title: isEn
+            ? "Three Clear Steps Turn Raw Embeddings Into Context-Aware Representations"
+            : "三步完成从词向量到上下文感知表示的计算",
+          steps: [
+            { phase: "Step 1", title: isEn ? "Linear Projections" : "线性投影 Q / K / V", detail: isEn ? "Map each token into Query, Key, and Value vectors" : "将每个词向量分别映射为查询、键与值空间" },
+            { phase: "Step 2", title: isEn ? "Scaled Similarity" : "缩放相似度打分", detail: isEn ? "Divide Q·Kᵀ by √dₖ to keep gradients stable" : "除以 √dₖ 防止维度过大导致 Softmax 饱和" },
+            { phase: "Step 3", title: isEn ? "Weighted Mix" : "加权汇聚输出", detail: isEn ? "Combine Values using normalized attention weights" : "按归一化权重融合上下文最相关的值向量" },
+          ],
+          speakerNotes: "一步步拆解公式背后的工程原因。",
+          citationIds: [],
+        },
+      ],
+    };
+  }
+
+  if (id === "consulting-proposal") {
+    return {
+      id: `showcase-consulting-${locale}`,
+      title: isEn ? "Global Supply Chain Resilience Transformation Blueprint" : "全球供应链韧性升级与降本增效战略提案",
+      subtitle: isEn ? "90-day diagnostic & 12-month execution roadmap" : "90 天诊断落地与 12 个月结构性降本路线图",
+      scenario: "executive",
+      language: locale,
+      density: "presenting",
+      aspectRatio: "16:9",
+      themeId: "executive-slate",
+      createdAt: now,
+      updatedAt: now,
+      sources: [],
+      annotations: [],
+      slides: [
+        {
+          id: "consult-1",
+          layout: "cover",
+          eyebrow: isEn ? "STRATEGIC ADVISORY · PROPOSAL" : "管理咨询提案 · 供应链转型",
+          title: isEn
+            ? "Regional Dual-Sourcing & Predictive Buffers Cut Stockout Risk 54% Within 12 Months"
+            : "区域双源采购与预测式缓冲策略将在 12 个月内降低 54% 断供风险",
+          subtitle: isEn ? "Executable transformation plan targeting $18.4M annual landed-cost savings" : "兼顾交付韧性与年度 ¥1.3 亿综合履约成本优化",
+          speakerNotes: "咨询提案开篇直接给量化目标与周期。",
+          citationIds: [],
+        },
+        {
+          id: "consult-2",
+          layout: "table",
+          title: isEn
+            ? "Three Transformation Levers Deliver $18.4M Annual Impact With 6-Month Payback"
+            : "三大抓手合计贡献 ¥1.3 亿年化收益，投资回收期仅 6 个月",
+          table: {
+            headers: isEn ? ["Initiative", "Annual Impact", "Timeline", "Owner"] : ["核心抓手", "年化收益", "落地周期", "牵头部门"],
+            rows: isEn
+              ? [
+                  ["Dual-Source Tier-1 SKUs", "$7.8M", "Q1–Q2", "Procurement"],
+                  ["AI Demand Sensing", "$6.4M", "Q2–Q3", "Supply Planning"],
+                  ["Regional Hub Rebalance", "$4.2M", "Q3–Q4", "Logistics Ops"],
+                ]
+              : [
+                  ["核心料号双源认证", "¥5,600 万", "Q1–Q2", "战略采购部"],
+                  ["动态需求预测补货", "¥4,500 万", "Q2–Q3", "计划与数据部"],
+                  ["区域分仓网络重平衡", "¥2,900 万", "Q3–Q4", "物流履约中心"],
+                ],
+            highlightCol: 1,
+          },
+          speakerNotes: "清晰列出每个抓手的收益、时间与责任归属。",
+          citationIds: [],
+        },
+        {
+          id: "consult-3",
+          layout: "metrics",
+          title: isEn
+            ? "Pilot Regions Already Validate Inventory Turns and On-Time Fulfillment Gains"
+            : "华东与东南亚试点仓已率先验证周转与准时率双提升",
+          metrics: [
+            { label: isEn ? "OTIF Delivery" : "准时足量交付", value: "97.8%", delta: "+6.4pp" },
+            { label: isEn ? "Inventory Days" : "库存周转天数", value: "31 d", delta: "-14 days" },
+            { label: isEn ? "Expedite Freight" : "加急空运支出", value: "-48%", delta: "YoY reduction" },
+          ],
+          speakerNotes: "用试点成果增强决策层信心。",
+          citationIds: [],
+        },
+      ],
+    };
+  }
+
+  if (id === "brand-campaign") {
+    return {
+      id: `showcase-brand-${locale}`,
+      title: isEn ? "Autumn 2026 Lifestyle Brand Launch & Omnichannel Campaign" : "2026 秋季新消费品牌全渠道整合营销策划案",
+      subtitle: isEn ? "Brand positioning, creator matrix, and conversion funnel" : "品牌主张升级、达人内容矩阵与全域转化打法",
+      scenario: "pitch",
+      language: locale,
+      density: "big-bold",
+      aspectRatio: "16:9",
+      themeId: "sunset-atelier",
+      createdAt: now,
+      updatedAt: now,
+      sources: [],
+      annotations: [],
+      slides: [
+        {
+          id: "brand-1",
+          layout: "cover",
+          eyebrow: isEn ? "BRAND PLAYBOOK · AUTUMN 2026" : "整合营销方案 · 2026 秋季战役",
+          title: isEn
+            ? "Turning Everyday Rituals Into Shareable Stories Drives 3.6x Organic Reach"
+            : "以“城市轻户外日常”重塑内容主张，撬动 3.6 倍自然传播杠杆",
+          subtitle: isEn ? "6-week integrated launch spanning short video, pop-up spaces, and member drops" : "6 周全域节奏：种草矩阵 × 城市快闪 × 会员首发闭环",
+          speakerNotes: "温暖画廊视觉风格，突出情绪共鸣与转化目标。",
+          citationIds: [],
+        },
+        {
+          id: "brand-2",
+          layout: "chart",
+          title: isEn
+            ? "Creator Seeding Peaks in Week 3 to Fuel Pop-Up Footfall and Direct Conversion"
+            : "第 3 周达人种草声量达峰，精准承接快闪店与线上首发转化",
+          chart: {
+            type: "line",
+            title: isEn ? "Projected Weekly GMV (¥10k)" : "预计周度成交走势（万元）",
+            categories: ["W1", "W2", "W3", "W4", "W5", "W6"],
+            series: [
+              { name: isEn ? "DTC + Live" : "线上直营与直播", values: [120, 260, 540, 680, 510, 460] },
+              { name: isEn ? "Pop-Up Retail" : "线下快闪体验店", values: [40, 110, 220, 290, 240, 190] },
+            ],
+            unit: isEn ? "w" : "万",
+          },
+          bullets: isEn
+            ? ["45 mid-tier lifestyle creators launch simultaneously in W2–W3", "Flagship pop-ups convert 28% of visitors into brand members"]
+            : ["45 位垂直生活方式博主于第 2–3 周集中释放真实评测", "三城快闪空间预计沉淀 28% 到店客流为私域会员"],
+          speakerNotes: "折线图直观呈现 6 周节奏与波峰承接。",
+          citationIds: [],
+        },
+        {
+          id: "brand-3",
+          layout: "metrics",
+          title: isEn
+            ? "Campaign Targets 42M Impressions and 3.4x Blended ROAS Across Channels"
+            : "本次战役目标触达 4,200 万曝光，综合投放 ROAS 锁定 3.4x",
+          metrics: [
+            { label: isEn ? "Total Impressions" : "全域总曝光", value: "4,200万", delta: "62% 自然流量" },
+            { label: isEn ? "Blended ROAS" : "综合投产比", value: "3.4x", delta: "+0.8x vs Q2" },
+            { label: isEn ? "New Members" : "新增会员沉淀", value: "68,000", delta: "复购率 34%" },
+          ],
+          speakerNotes: "用 3 个硬核营销 KPI 收尾。",
+          citationIds: [],
         },
       ],
     };

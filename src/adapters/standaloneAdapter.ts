@@ -134,5 +134,13 @@ export function createStandaloneHost(opts?: {
     async shareRevoke() {
       // noop in standalone
     },
+
+    async transcribeAudio() {
+      throw new Error("not_implemented");
+    },
+
+    async speakText() {
+      throw new Error("not_implemented");
+    },
   };
 }

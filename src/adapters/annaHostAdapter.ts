@@ -560,6 +560,53 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         throw normalizeError(err);
       }
     },
+
+    async transcribeAudio({ audioBase64, format, language }) {
+      if (!runtime.audio?.transcribe) {
+        throw new HostApiError("not_implemented", "audio.transcribe is unavailable in this host.");
+      }
+      try {
+        const res = unwrapRpc<any>(
+          await runtime.audio.transcribe({
+            audioBase64,
+            format,
+            ...(language ? { language } : {}),
+          }),
+        );
+        return {
+          text: String(res.text ?? "").trim(),
+          quotaConsumed: Number(res.billedCostCU ?? res.quota_consumed ?? 0),
+        };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
+
+    async speakText({ text, language }) {
+      if (!runtime.audio?.speak) {
+        throw new HostApiError("not_implemented", "audio.speak is unavailable in this host.");
+      }
+      try {
+        const res = unwrapRpc<any>(
+          await runtime.audio.speak({
+            text: text.slice(0, 900),
+            ...(language ? { language } : {}),
+            format: "mp3",
+            delivery: "inline",
+          }),
+        );
+        const audioUrl = res.audioBase64
+          ? `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`
+          : String(res.url ?? "");
+        if (!audioUrl) throw new HostApiError("audio_empty", "No audio returned by host.");
+        return {
+          audioUrl,
+          quotaConsumed: Number(res.billedCostCU ?? res.quota_consumed ?? 0),
+        };
+      } catch (err) {
+        throw normalizeError(err);
+      }
+    },
   };
 }
 

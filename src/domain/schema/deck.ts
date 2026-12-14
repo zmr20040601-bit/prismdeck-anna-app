@@ -115,6 +115,8 @@ export interface SlideAST {
   citationIds: string[];
 }
 
+export type ThemeCategory = "executive" | "tech" | "creative" | "academic" | "finance";
+
 export interface ThemeConfig {
   id: string;
   name: string;
@@ -129,6 +131,11 @@ export interface ThemeConfig {
   chartPalette: string[];
   isDark?: boolean;
   isCustom?: boolean;
+  category?: ThemeCategory;
+  tagline?: string;
+  taglineZh?: string;
+  tags?: string[];
+  posterStyle?: "swiss" | "split" | "keynote" | "editorial" | "data" | "minimal";
 }
 
 export interface ShareRecord {

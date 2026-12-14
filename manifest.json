@@ -27,7 +27,7 @@
     "host_api": {
       "share": true
     },
-    "browser_permissions": ["fullscreen", "screen-wake-lock"],
+    "browser_permissions": ["fullscreen", "screen-wake-lock", "microphone"],
     "csp_overrides": {
       "img-src": ["'self'", "data:", "blob:", "https:"],
       "connect-src": ["'self'", "https:"]

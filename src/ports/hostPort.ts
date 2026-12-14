@@ -112,4 +112,15 @@ export interface HostPort {
   }): Promise<SharePublication>;
 
   shareRevoke(pubId: string): Promise<void>;
+
+  transcribeAudio(args: {
+    audioBase64: string;
+    format: "webm" | "m4a" | "ogg" | "wav" | "mp3";
+    language?: string;
+  }): Promise<{ text: string; quotaConsumed: number }>;
+
+  speakText(args: {
+    text: string;
+    language?: string;
+  }): Promise<{ audioUrl: string; quotaConsumed: number }>;
 }

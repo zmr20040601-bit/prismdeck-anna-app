@@ -15,9 +15,12 @@ import {
   Play,
   Plus,
   Redo2,
+  Search,
   Share2,
+  Square,
   Trash2,
   Undo2,
+  Volume2,
   X,
 } from "lucide-react";
 import {
@@ -36,6 +39,13 @@ import {
 } from "../../domain/schema/deck";
 import { BUILT_IN_THEMES, buildBrandTheme } from "../../domain/theme/themes";
 import { autoFixSlide, lintDeck } from "../../domain/linter/linter";
+import {
+  analyzeDeckStory,
+  buildInstantCoachQuestions,
+  evaluatePacingFit,
+  type CoachPersona,
+  type QaDefenseItem,
+} from "../../domain/analysis/storyAnalysis";
 import type { QuickRefineAction } from "../../domain/prompts/prompts";
 import {
   extractDominantHexFromImage,
@@ -84,6 +94,8 @@ interface StudioWorkbenchProps {
   onRunBatchAnnotations: () => void;
   onQuickRefine: (action: QuickRefineAction) => void;
   onContinueStream: () => void;
+  onSpeakNotes?: (text: string) => Promise<string>;
+  onGenerateQaCoach?: (persona: CoachPersona) => Promise<QaDefenseItem[]>;
 }
 
 export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
@@ -119,16 +131,53 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   onRunBatchAnnotations,
   onQuickRefine,
   onContinueStream,
+  onSpeakNotes,
+  onGenerateQaCoach,
 }) => {
   const t = getStrings(locale);
   const isEn = locale === "en";
-  const [rightTab, setRightTab] = useState<"layout" | "refine" | "design">("layout");
+  const [rightTab, setRightTab] = useState<"layout" | "refine" | "design" | "coach">("layout");
+  const [coachPersona, setCoachPersona] = useState<CoachPersona>("executive");
+  const [targetMinutes, setTargetMinutes] = useState<3 | 5 | 10>(5);
+  const [aiQaItems, setAiQaItems] = useState<QaDefenseItem[] | null>(null);
+  const [injectedQaIds, setInjectedQaIds] = useState<Set<string>>(() => new Set());
   const [annotationDraft, setAnnotationDraft] = useState("");
   const [showStatusPopover, setShowStatusPopover] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [notesOpen, setNotesOpen] = useState(true);
+  const [showCmdPalette, setShowCmdPalette] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [speakingState, setSpeakingState] = useState<"idle" | "loading" | "playing">("idle");
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const pptxThemeInputRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdQuery("");
+        setShowCmdPalette((v) => !v);
+      } else if (e.key === "Escape") {
+        setShowCmdPalette(false);
+        setShowExportMenu(false);
+        setShowStatusPopover(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      audioPlayerRef.current?.pause();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const safeIdx = Math.min(activeSlideIndex, Math.max(0, deck.slides.length - 1));
   const slide = deck.slides[safeIdx];
@@ -139,6 +188,18 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
     [lintIssues, slide?.id],
   );
   const timing = useMemo(() => estimateSpeakingSeconds(deck.slides), [deck.slides]);
+  const storyReport = useMemo(() => analyzeDeckStory(deck), [deck]);
+  const pacingFit = useMemo(
+    () => evaluatePacingFit(storyReport.totalSeconds, targetMinutes),
+    [storyReport.totalSeconds, targetMinutes],
+  );
+  const activeQaItems = useMemo(
+    () =>
+      aiQaItems && aiQaItems.length > 0
+        ? aiQaItems
+        : buildInstantCoachQuestions(deck, coachPersona, locale),
+    [aiQaItems, deck, coachPersona, locale],
+  );
 
   const formatDuration = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -202,13 +263,101 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   const moveSlide = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= deck.slides.length) return;
+    reorderSlide(idx, target);
+  };
+
+  const reorderSlide = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || toIdx >= deck.slides.length) return;
     onMutateDeck((prev) => {
       const next = [...prev.slides];
-      const [item] = next.splice(idx, 1);
-      next.splice(target, 0, item);
+      const [item] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, item);
       return { ...prev, slides: next };
     });
-    onSelectSlide(target);
+    onSelectSlide(toIdx);
+  };
+
+  const stopRehearsal = () => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingState("idle");
+  };
+
+  const handleToggleRehearsal = async () => {
+    if (speakingState !== "idle") {
+      stopRehearsal();
+      return;
+    }
+    const text = (slide.speakerNotes || slide.title || "").trim();
+    if (!text) return;
+
+    if (onSpeakNotes) {
+      setSpeakingState("loading");
+      try {
+        const audioUrl = await onSpeakNotes(text);
+        const audio = new Audio(audioUrl);
+        audioPlayerRef.current = audio;
+        audio.onended = () => setSpeakingState("idle");
+        audio.onerror = () => setSpeakingState("idle");
+        setSpeakingState("playing");
+        await audio.play();
+        return;
+      } catch {
+        // Fallback smoothly to local browser speechSynthesis (0 CU)
+      }
+    }
+
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = locale === "en" ? "en-US" : "zh-CN";
+      utter.onend = () => setSpeakingState("idle");
+      utter.onerror = () => setSpeakingState("idle");
+      setSpeakingState("playing");
+      window.speechSynthesis.speak(utter);
+    } else {
+      setSpeakingState("idle");
+    }
+  };
+
+  const addChartRow = () => {
+    onUpdateSlide(slide.id, (prev) => {
+      if (!prev.chart) return prev;
+      const nextIdx = prev.chart.categories.length + 1;
+      return {
+        ...prev,
+        chart: {
+          ...prev.chart,
+          categories: [...prev.chart.categories, isEn ? `Item ${nextIdx}` : `项 ${nextIdx}`],
+          series: prev.chart.series.map((s) => ({
+            ...s,
+            values: [...s.values, Math.max(10, s.values[s.values.length - 1] ?? 20)],
+          })),
+        },
+      };
+    });
+  };
+
+  const removeChartRow = (catIdx: number) => {
+    onUpdateSlide(slide.id, (prev) => {
+      if (!prev.chart || prev.chart.categories.length <= 2) return prev;
+      return {
+        ...prev,
+        chart: {
+          ...prev.chart,
+          categories: prev.chart.categories.filter((_, i) => i !== catIdx),
+          series: prev.chart.series.map((s) => ({
+            ...s,
+            values: s.values.filter((_, i) => i !== catIdx),
+          })),
+        },
+      };
+    });
   };
 
   const addAnnotation = () => {
@@ -376,6 +525,23 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           {isBusyAi && (
             <DraftingStatusPill label={isEn ? "Refining slides…" : "正在润色页面…"} />
           )}
+
+          {/* Spotlight Command Palette Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setCmdQuery("");
+              setShowCmdPalette(true);
+            }}
+            className="cir-btn-ghost hidden xl:inline-flex"
+            style={{ height: 34, padding: "0 10px" }}
+            title={isEn ? "Quick commands (⌘K)" : "快捷命令面板 (⌘K)"}
+          >
+            <Search className="h-3.5 w-3.5 opacity-70" />
+            <kbd className="cir-kbd" style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}>
+              ⌘ K
+            </kbd>
+          </button>
 
           {/* Clean Cirrus Aspect Ratio Toggle */}
           <div className="cir-tabs" role="tablist" aria-label="Slide Ratio">
@@ -623,10 +789,36 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               return (
                 <div
                   key={s.id}
+                  draggable
+                  onDragStart={() => setDragIndex(idx)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragIndex !== null && dragIndex !== idx) setDropIndex(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dropIndex === idx) setDropIndex(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragIndex !== null) reorderSlide(dragIndex, idx);
+                    setDragIndex(null);
+                    setDropIndex(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragIndex(null);
+                    setDropIndex(null);
+                  }}
                   onClick={() => onSelectSlide(idx)}
                   data-selected={isSelected}
-                  className="cir-card group cursor-pointer p-1.5"
-                  style={{ borderRadius: 12 }}
+                  className="cir-card group cursor-grab p-1.5 active:cursor-grabbing"
+                  style={{
+                    borderRadius: 12,
+                    opacity: dragIndex === idx ? 0.5 : 1,
+                    boxShadow:
+                      dropIndex === idx
+                        ? "0 -3px 0 0 var(--signal), var(--shadow-card)"
+                        : undefined,
+                  }}
                 >
                   <div className="mb-1 flex items-center justify-between px-1 text-[10.5px]">
                     <span
@@ -859,14 +1051,49 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             className="shrink-0 border-t px-5 py-2.5"
             style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
           >
-            <div className="mb-1.5 flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => setNotesOpen((v) => !v)}
-                className="cursor-pointer font-semibold"
-              >
-                {t.speakerNotes} {notesOpen ? "▾" : "▸"}
-              </button>
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setNotesOpen((v) => !v)}
+                  className="cursor-pointer font-semibold"
+                >
+                  {t.speakerNotes} {notesOpen ? "▾" : "▸"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleRehearsal()}
+                  disabled={speakingState === "loading"}
+                  className="cir-btn-ghost"
+                  style={{
+                    height: 26,
+                    padding: "0 10px",
+                    fontSize: 11,
+                    borderColor: speakingState === "playing" ? "var(--signal)" : undefined,
+                    color: speakingState === "playing" ? "var(--signal)" : undefined,
+                  }}
+                  title={isEn ? "Listen to this slide's speaker notes" : "语音试听本页演讲备注"}
+                >
+                  {speakingState === "playing" ? (
+                    <Square className="h-3 w-3 fill-current" />
+                  ) : (
+                    <Volume2 className="h-3 w-3" />
+                  )}
+                  <span>
+                    {speakingState === "loading"
+                      ? isEn
+                        ? "Preparing…"
+                        : "合成中…"
+                      : speakingState === "playing"
+                        ? isEn
+                          ? "Stop"
+                          : "停止试听"
+                        : isEn
+                          ? "Rehearse Audio"
+                          : "试听讲稿"}
+                  </span>
+                </button>
+              </div>
               <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
                 {t.estDuration}: ~{formatDuration(timing.perSlide[safeIdx] ?? 20)} ·{" "}
                 {isEn ? "Total" : "总计"} {formatDuration(timing.total)}
@@ -909,6 +1136,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 { id: "layout", label: t.tabLayout, count: 0 },
                 { id: "refine", label: t.tabRefine, count: deck.annotations.length },
                 { id: "design", label: t.tabDesign, count: lintIssues.length },
+                { id: "coach", label: isEn ? "Coach" : "演练", count: 0 },
               ].map((tb) => {
                 const active = rightTab === tb.id;
                 return (
@@ -920,6 +1148,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     data-active={active}
                     onClick={() => setRightTab(tb.id as typeof rightTab)}
                     className="cir-tab flex-1"
+                    style={{ padding: "0 6px", fontSize: 12 }}
                   >
                     <span>{tb.label}</span>
                     {tb.count > 0 && (
@@ -1127,11 +1356,31 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                                   />
                                 </td>
                               ))}
+                              <td className="p-0.5">
+                                <button
+                                  type="button"
+                                  disabled={slide.chart!.categories.length <= 2}
+                                  onClick={() => removeChartRow(ci)}
+                                  className="cursor-pointer rounded-full p-1 opacity-50 hover:bg-black/5 hover:text-red-500 hover:opacity-100 disabled:opacity-20"
+                                  title={isEn ? "Remove row" : "删除此行"}
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
+                    <button
+                      type="button"
+                      onClick={addChartRow}
+                      className="cir-btn-ghost w-full"
+                      style={{ height: 30, fontSize: 11.5 }}
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>{isEn ? "Add Data Row" : "新增数据项"}</span>
+                    </button>
                   </section>
                 )}
 
@@ -1459,9 +1708,396 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 </section>
               </>
             )}
+
+            {/* TAB 4: STORY ARC PULSE & AUDIENCE Q&A DEFENSE COACH */}
+            {rightTab === "coach" && (
+              <>
+                {/* Story Arc & Pacing Pulse (0 CU Live Domain Intelligence) */}
+                <section>
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-[13px] font-semibold">
+                      {isEn ? "Story Arc & Pacing Pulse" : "叙事节奏与视觉脉冲"}
+                    </span>
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
+                      style={{ background: "var(--signal-soft)", color: "var(--signal)" }}
+                    >
+                      {storyReport.score} / 100
+                    </span>
+                  </div>
+                  <p className="mt-0 mb-3 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Click any bar to jump to that slide. Blue = data/charts, dark = visual, gray = text."
+                      : "点击脉冲柱可直达对应页。蓝色=数据图表，深色=结构视觉，浅灰=纯文字。"}
+                  </p>
+
+                  {/* Interactive Rhythm Bar Strip */}
+                  <div
+                    className="rounded-2xl border p-3"
+                    style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="flex h-16 items-end gap-1.5">
+                      {storyReport.rhythm.map((pt) => {
+                        const isCur = pt.slideIndex === safeIdx;
+                        const barColor =
+                          pt.kind === "data"
+                            ? "var(--signal)"
+                            : pt.kind === "opening" || pt.kind === "visual"
+                              ? "var(--ink-primary)"
+                              : "var(--border-strong)";
+                        return (
+                          <button
+                            key={pt.slideId}
+                            type="button"
+                            onClick={() => onSelectSlide(pt.slideIndex)}
+                            title={`${pt.slideIndex + 1}. ${pt.title} (~${pt.speakingSec}s)`}
+                            className="group flex flex-1 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+                          >
+                            <span
+                              className="w-full rounded-t-md transition-all duration-200 group-hover:opacity-90"
+                              style={{
+                                height: `${Math.round(pt.intensity * 48)}px`,
+                                background: barColor,
+                                outline: isCur ? "2px solid var(--signal)" : "none",
+                                outlineOffset: 1,
+                              }}
+                            />
+                            <span
+                              className="text-[9.5px] font-semibold"
+                              style={{ color: isCur ? "var(--signal)" : "var(--ink-muted)" }}
+                            >
+                              {pt.slideIndex + 1}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between border-t pt-2 text-[11px]" style={{ borderColor: "var(--border-subtle)" }}>
+                      <span style={{ color: "var(--ink-muted)" }}>
+                        {isEn ? `Visual/Data ratio: ${storyReport.visualRatio}%` : `图表与视觉页占比 ${storyReport.visualRatio}%`}
+                      </span>
+                      <span className="font-medium">
+                        ~{formatDuration(storyReport.totalSeconds)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Target Meeting Time Fit */}
+                  <div className="mt-3">
+                    <div className="mb-1.5 flex items-center justify-between text-[11.5px]">
+                      <span style={{ color: "var(--ink-muted)" }}>
+                        {isEn ? "Target meeting slot" : "目标汇报时长"}
+                      </span>
+                      <span
+                        className="font-medium"
+                        style={{
+                          color:
+                            pacingFit.status === "on-pace"
+                              ? "var(--ok)"
+                              : pacingFit.status === "tight"
+                                ? "var(--warn)"
+                                : "var(--signal)",
+                        }}
+                      >
+                        {pacingFit.status === "on-pace"
+                          ? isEn
+                            ? "Well paced"
+                            : "节奏刚好"
+                          : pacingFit.status === "tight"
+                            ? isEn
+                              ? `~${Math.ceil(pacingFit.deltaSeconds / 60)}m over`
+                              : `略长约 ${Math.max(1, Math.round(pacingFit.deltaSeconds / 60))} 分钟`
+                            : isEn
+                              ? "Leaves Q&A buffer"
+                              : "留有充足提问时间"}
+                      </span>
+                    </div>
+                    <div className="cir-tabs w-full">
+                      {([3, 5, 10] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          data-active={targetMinutes === m}
+                          onClick={() => setTargetMinutes(m)}
+                          className="cir-tab flex-1"
+                          style={{ height: 26, fontSize: 11.5 }}
+                        >
+                          {isEn ? `${m} min` : `${m} 分钟`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                {/* Audience Q&A Defense Coach */}
+                <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="mb-0.5 text-[13px] font-semibold">
+                    {isEn ? "Audience Q&A Simulator" : "听众犀利提问模拟"}
+                  </div>
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Rehearse tough questions before stepping on stage, and inject answers straight into speaker notes."
+                      : "上台前先过一遍评委可能追问的难题，高分话术可一键写入对应页的演讲备注。"}
+                  </p>
+
+                  <div className="mb-3 flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["executive", isEn ? "Executive" : "严谨高管"],
+                        ["investor", isEn ? "Investor" : "挑剔投资人"],
+                        ["academic", isEn ? "Committee" : "答辩评委"],
+                        ["technical", isEn ? "Architect" : "技术专家"],
+                      ] as const
+                    ).map(([id, label]) => {
+                      const active = coachPersona === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setCoachPersona(id);
+                            setAiQaItems(null);
+                          }}
+                          className="cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition"
+                          style={{
+                            background: active ? "var(--brand)" : "var(--surface-0)",
+                            borderColor: active ? "var(--brand)" : "var(--border-subtle)",
+                            color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {onGenerateQaCoach && (
+                    <button
+                      type="button"
+                      disabled={isBusyAi}
+                      onClick={async () => {
+                        const res = await onGenerateQaCoach(coachPersona);
+                        if (res.length > 0) setAiQaItems(res);
+                      }}
+                      className="cir-btn cir-btn-sm mb-3 w-full"
+                    >
+                      <span>
+                        {isBusyAi
+                          ? isEn
+                            ? "Simulating Q&A…"
+                            : "正在深度推演提问…"
+                          : isEn
+                            ? "Generate Tailored AI Questions"
+                            : "结合全文生成深度追问"}
+                      </span>
+                      <CirArrowUpRight />
+                    </button>
+                  )}
+
+                  <div className="space-y-2.5">
+                    {activeQaItems.map((qa) => {
+                      const targetSlide = deck.slides[qa.slideIndex];
+                      const injected = injectedQaIds.has(qa.id);
+                      return (
+                        <div
+                          key={qa.id}
+                          className="cir-card p-3"
+                          style={{ borderRadius: 14, background: "var(--surface-0)" }}
+                        >
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onSelectSlide(qa.slideIndex)}
+                              className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold hover:underline"
+                              style={{ color: "var(--signal)" }}
+                            >
+                              {isEn ? `Jump to Slide ${qa.slideIndex + 1}` : `关联第 ${qa.slideIndex + 1} 页`}
+                            </button>
+                          </div>
+                          <div className="text-[12px] font-semibold leading-snug">
+                            {qa.question}
+                          </div>
+                          {qa.intent && (
+                            <div className="mt-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                              {isEn ? "Why: " : "考察点："}
+                              {qa.intent}
+                            </div>
+                          )}
+                          <div
+                            className="mt-2 rounded-xl border p-2 text-[11.5px] leading-relaxed"
+                            style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
+                          >
+                            <span className="font-semibold" style={{ color: "var(--ok)" }}>
+                              {isEn ? "Defense: " : "建议应答："}
+                            </span>
+                            {qa.suggestedAnswer}
+                          </div>
+                          {targetSlide && (
+                            <button
+                              type="button"
+                              disabled={injected}
+                              onClick={() => {
+                                onUpdateSlide(targetSlide.id, (prev) => ({
+                                  ...prev,
+                                  speakerNotes: [
+                                    prev.speakerNotes.trim(),
+                                    `[Q&A 备答] ${qa.question} → ${qa.suggestedAnswer}`,
+                                  ]
+                                    .filter(Boolean)
+                                    .join("\n"),
+                                }));
+                                setInjectedQaIds((prev) => new Set(prev).add(qa.id));
+                              }}
+                              className="cir-btn-ghost mt-2 w-full"
+                              style={{ height: 28, fontSize: 11 }}
+                            >
+                              {injected ? (
+                                <>
+                                  <Check className="h-3 w-3" />
+                                  <span>{isEn ? "Added to Speaker Notes" : "已写入该页演讲备注"}</span>
+                                </>
+                              ) : (
+                                <span>
+                                  {isEn
+                                    ? `+ Save to Slide ${qa.slideIndex + 1} Notes`
+                                    : `+ 写入第 ${qa.slideIndex + 1} 页备注`}
+                                </span>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </>
+            )}
           </div>
         </aside>
       </div>
+
+      {/* Studio Spotlight Command Palette (⌘K) */}
+      {showCmdPalette && (
+        <div
+          onClick={() => setShowCmdPalette(false)}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-[12vh] p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="cir-popover flex w-full max-w-lg flex-col overflow-hidden rounded-[22px] border"
+            style={{
+              background: "var(--surface-1)",
+              borderColor: "var(--border-subtle)",
+              boxShadow: "var(--shadow-composer)",
+            }}
+          >
+            <div
+              className="flex items-center gap-2.5 border-b px-4 py-3"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <Search className="h-4 w-4 shrink-0" style={{ color: "var(--ink-muted)" }} />
+              <input
+                autoFocus
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+                placeholder={
+                  isEn
+                    ? "Jump to slide, switch theme, change layout, or export…"
+                    : "搜索页面、切换主题风格、切换版式、导出或放映…"
+                }
+                className="min-w-0 flex-1 border-0 bg-transparent text-[13.5px] outline-none placeholder:text-[#8a93a3]"
+              />
+              <kbd className="cir-kbd">ESC</kbd>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto p-2 text-xs">
+              {(() => {
+                const q = cmdQuery.trim().toLowerCase();
+                const actions: Array<{ id: string; group: string; label: string; run: () => void }> = [
+                  {
+                    id: "present",
+                    group: isEn ? "Actions" : "常用操作",
+                    label: isEn ? "Start Fullscreen Presentation" : "开始全屏放映",
+                    run: onPresent,
+                  },
+                  {
+                    id: "pptx",
+                    group: isEn ? "Actions" : "常用操作",
+                    label: isEn ? "Export Editable PowerPoint (.pptx)" : "导出可编辑 PowerPoint (.pptx)",
+                    run: onExportPptx,
+                  },
+                  {
+                    id: "pdf",
+                    group: isEn ? "Actions" : "常用操作",
+                    label: isEn ? "Export Vector PDF" : "导出高清矢量 PDF",
+                    run: onExportPdf,
+                  },
+                  {
+                    id: "share",
+                    group: isEn ? "Actions" : "常用操作",
+                    label: isEn ? "Publish Public Share Link" : "发布公开分享链接",
+                    run: onOpenShare,
+                  },
+                  {
+                    id: "add-slide",
+                    group: isEn ? "Actions" : "常用操作",
+                    label: isEn ? "Insert New Slide After Current" : "在当前页后新增一页",
+                    run: addSlideAfter,
+                  },
+                  ...deck.slides.map((s, idx) => ({
+                    id: `slide-${s.id}`,
+                    group: isEn ? "Jump to Slide" : "跳转到页面",
+                    label: `${String(idx + 1).padStart(2, "0")} · ${s.title}`,
+                    run: () => onSelectSlide(idx),
+                  })),
+                  ...BUILT_IN_THEMES.map((th) => ({
+                    id: `theme-${th.id}`,
+                    group: isEn ? "Switch Theme" : "切换视觉风格",
+                    label: isEn ? `${th.name} (${th.isDark ? "Dark" : "Light"})` : `${th.nameZh} · ${th.taglineZh ?? ""}`,
+                    run: () => onMutateDeck((prev) => ({ ...prev, themeId: th.id })),
+                  })),
+                  ...ALL_LAYOUTS.map((l) => ({
+                    id: `layout-${l}`,
+                    group: isEn ? "Change Slide Layout" : "切换当前页版式",
+                    label: LAYOUT_LABELS[locale][l],
+                    run: () => switchLayout(l),
+                  })),
+                ];
+
+                const filtered = q
+                  ? actions.filter((a) => `${a.group} ${a.label}`.toLowerCase().includes(q))
+                  : actions.slice(0, 12);
+
+                if (filtered.length === 0) {
+                  return (
+                    <div className="px-3 py-6 text-center" style={{ color: "var(--ink-muted)" }}>
+                      {isEn ? "No matching commands" : "未找到匹配的快捷操作"}
+                    </div>
+                  );
+                }
+
+                return filtered.slice(0, 16).map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => {
+                      setShowCmdPalette(false);
+                      act.run();
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition hover:bg-black/[0.04]"
+                  >
+                    <span className="truncate font-medium">{act.label}</span>
+                    <span className="shrink-0 text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+                      {act.group}
+                    </span>
+                  </button>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

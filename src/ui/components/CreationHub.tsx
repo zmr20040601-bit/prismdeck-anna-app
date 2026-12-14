@@ -1,17 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Check,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   FolderOpen,
   Image as ImageIcon,
   Layers,
+  Maximize2,
+  Mic,
   Moon,
   Paperclip,
+  Pause,
   PenTool,
+  Play,
   Plus,
   RectangleHorizontal,
   RectangleVertical,
+  Search,
   SlidersHorizontal,
+  Square,
   Sun,
   Trash2,
   Upload,
@@ -25,6 +32,7 @@ import type {
   DeckMeta,
   DensityMode,
   ScenarioType,
+  ThemeCategory,
   ThemeConfig,
 } from "../../domain/schema/deck";
 import { BUILT_IN_THEMES, buildBrandTheme } from "../../domain/theme/themes";
@@ -46,6 +54,7 @@ import {
 } from "../i18n/strings";
 import { SlideCanvas } from "./SlideCanvas";
 import { CirArrowUpRight, DraftingStatusPill, PrismMark } from "./CirrusPrimitives";
+import { ThemePosterCard } from "./ThemePosterCard";
 
 export interface CreationRequest {
   topic: string;
@@ -60,6 +69,14 @@ export interface CreationRequest {
   uploadedSources: CitationItem[];
 }
 
+export interface AudioTranscribeHandler {
+  (args: {
+    audioBase64: string;
+    format: "webm" | "m4a" | "ogg" | "wav" | "mp3";
+    language?: string;
+  }): Promise<string>;
+}
+
 interface CreationHubProps {
   locale: UiLocale;
   uiTheme: "light" | "dark";
@@ -72,24 +89,61 @@ interface CreationHubProps {
   errorMessage: string | null;
   onToggleLocale: () => void;
   onToggleUiTheme: () => void;
-  onLoadDemo: (showcaseId?: ShowcaseId) => void;
+  onLoadDemo: (showcaseId?: ShowcaseId, overrideThemeId?: string) => void;
   onCreateBlank: (aspectRatio: AspectRatio, themeId: string) => void;
   onGenerateOutline: (req: CreationRequest) => void;
+  onTranscribeAudio?: AudioTranscribeHandler;
   onOpenDeck: (id: string) => void;
   onDeleteDeck: (id: string) => void;
 }
 
-const ShowcaseCard: React.FC<{
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const str = String(reader.result ?? "");
+      const idx = str.indexOf(",");
+      resolve(idx >= 0 ? str.slice(idx + 1) : str);
+    };
+    reader.onerror = () => reject(new Error("Audio encoding failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function detectAudioFormat(mimeType: string): "webm" | "m4a" | "ogg" | "wav" | "mp3" {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes("mp4") || lower.includes("m4a") || lower.includes("aac")) return "m4a";
+  if (lower.includes("ogg")) return "ogg";
+  if (lower.includes("wav")) return "wav";
+  if (lower.includes("mpeg") || lower.includes("mp3")) return "mp3";
+  return "webm";
+}
+
+const ShowcaseGridCard: React.FC<{
   item: ShowcaseMeta;
   deck: Deck;
   theme: ThemeConfig;
   cardIndex: number;
   isEn: boolean;
   slidesUnit: string;
-  onSelect: () => void;
-}> = ({ item, deck, theme, cardIndex, isEn, slidesUnit, onSelect }) => {
+  activeInStage: boolean;
+  onOpen: () => void;
+  onInspect: () => void;
+  onStagePreview: () => void;
+}> = ({
+  item,
+  deck,
+  theme,
+  cardIndex,
+  isEn,
+  slidesUnit,
+  activeInStage,
+  onOpen,
+  onInspect,
+  onStagePreview,
+}) => {
   const [slideIdx, setSlideIdx] = useState(() =>
-    deck.slides.length > 1 ? [1, 2, 1, 1, 1][cardIndex] % deck.slides.length : 0,
+    deck.slides.length > 1 ? [1, 2, 1, 1, 1, 1, 1, 1][cardIndex % 8] % deck.slides.length : 0,
   );
   const [paused, setPaused] = useState(false);
 
@@ -102,13 +156,12 @@ const ShowcaseCard: React.FC<{
     ) {
       return;
     }
-
     let intervalId: number | undefined;
     const startTimeout = window.setTimeout(() => {
       intervalId = window.setInterval(() => {
         setSlideIdx((prev) => (prev + 1) % deck.slides.length);
-      }, 3100);
-    }, cardIndex * 580);
+      }, 3400);
+    }, cardIndex * 480);
 
     return () => {
       window.clearTimeout(startTimeout);
@@ -119,27 +172,34 @@ const ShowcaseCard: React.FC<{
   const activeSlide = deck.slides[slideIdx] ?? deck.slides[0];
 
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      onMouseEnter={() => setPaused(true)}
+    <div
+      onMouseEnter={() => {
+        setPaused(true);
+        onStagePreview();
+      }}
       onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
-      className="cir-card pd-lift group flex cursor-pointer flex-col overflow-hidden p-2 text-left"
+      data-selected={activeInStage}
+      className="cir-card pd-lift group flex flex-col overflow-hidden p-2 text-left"
     >
       <div className="relative w-full overflow-hidden rounded-[10px]">
-        <div key={activeSlide.id} className="pd-showcase-swap pointer-events-none">
-          <SlideCanvas
-            slide={activeSlide}
-            theme={theme}
-            density={deck.density}
-            slideNumber={slideIdx + 1}
-            interactive={false}
-          />
-        </div>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="block w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+          aria-label={isEn ? `Open ${item.labelEn}` : `打开 ${item.labelZh}`}
+        >
+          <div key={activeSlide.id} className="pd-showcase-swap pointer-events-none">
+            <SlideCanvas
+              slide={activeSlide}
+              theme={theme}
+              density={deck.density}
+              slideNumber={slideIdx + 1}
+              interactive={false}
+            />
+          </div>
+        </button>
 
-        {/* Subtle bottom pill progress indicator */}
+        {/* Pill progress dots */}
         <div className="pointer-events-none absolute inset-x-0 bottom-2 flex items-center justify-center">
           <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 backdrop-blur-sm">
             {deck.slides.slice(0, 7).map((s, idx) => (
@@ -155,27 +215,37 @@ const ShowcaseCard: React.FC<{
           </div>
         </div>
 
-        {/* Hover preview CTA pill */}
-        <div className="pointer-events-none absolute right-2 top-2 translate-y-1 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
-          <span
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium shadow-sm"
-            style={{ background: "var(--brand)", color: "var(--brand-fg)" }}
+        {/* Hover Quick-Inspect & Open pills */}
+        <div className="absolute right-2 top-2 flex translate-y-1 items-center gap-1 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onInspect();
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-[#0e1116] shadow-sm transition hover:bg-white"
+            title={isEn ? "Scrub & inspect slides" : "放大预览并拖动翻页"}
           >
-            {isEn ? "Open" : "打开"}
-            <CirArrowUpRight className="h-3 w-3" />
-          </span>
+            <Maximize2 className="h-3 w-3" />
+            <span>{isEn ? "Preview" : "预览"}</span>
+          </button>
         </div>
       </div>
 
       <div className="mt-2.5 flex items-baseline justify-between gap-1 px-1 pb-0.5">
-        <span className="truncate text-[13px] font-semibold tracking-tight">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="cursor-pointer truncate border-0 bg-transparent p-0 text-[13px] font-semibold tracking-tight hover:underline"
+          style={{ color: "var(--ink-primary)" }}
+        >
           {isEn ? item.labelEn : item.labelZh}
-        </span>
+        </button>
         <span className="shrink-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
           {deck.slides.length} {slidesUnit}
         </span>
       </div>
-    </button>
+    </div>
   );
 };
 
@@ -194,12 +264,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   onLoadDemo,
   onCreateBlank,
   onGenerateOutline,
+  onTranscribeAudio,
   onOpenDeck,
   onDeleteDeck,
 }) => {
   const t = getStrings(locale);
   const isEn = locale === "en";
-  const [navView, setNavView] = useState<"create" | "decks" | "assets">("create");
+
+  const [navView, setNavView] = useState<"create" | "templates" | "decks" | "assets">("create");
   const [topic, setTopic] = useState(initialTopic);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [slideCount, setSlideCount] = useState(8);
@@ -211,10 +283,35 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const [customLanguageMode, setCustomLanguageMode] = useState(false);
   const [customLanguage, setCustomLanguage] = useState("");
   const [themeId, setThemeId] = useState("swiss-editorial");
-  const [themeFilter, setThemeFilter] = useState<"all" | "light" | "dark">("all");
   const [customTheme, setCustomTheme] = useState<ThemeConfig | undefined>(undefined);
   const [useWebSearch, setUseWebSearch] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
+
+  // Gallery filters & search
+  const [themeFilter, setThemeFilter] = useState<"all" | "light" | "dark">("all");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | ThemeCategory>("all");
+  const [styleQuery, setStyleQuery] = useState("");
+
+  // Live Interactive Preview Stage state (right column of editorial hero)
+  const [stageShowcaseId, setStageShowcaseId] = useState<ShowcaseId>("executive-review");
+  const [stageSlideIdx, setStageSlideIdx] = useState(2); // Start on rich native chart slide!
+  const [stageAutoPlay, setStageAutoPlay] = useState(true);
+  const [stageFollowTheme, setStageFollowTheme] = useState(true);
+
+  // Full Scrubbable Lightbox Preview Modal
+  const [lightboxId, setLightboxId] = useState<ShowcaseId | null>(null);
+  const [lightboxSlideIdx, setLightboxSlideIdx] = useState(0);
+
+  // Voice Dictation State
+  const [voiceState, setVoiceState] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const speechRecRef = useRef<any>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+
+  // Uploads
   const [uploadedSources, setUploadedSources] = useState<CitationItem[]>([]);
   const [uploadedFileNames, setUploadedFileNames] = useState<string[]>([]);
   const [parseWarning, setParseWarning] = useState<string | null>(null);
@@ -222,7 +319,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const prefsRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
+  useEffect(() => {
+    if (initialTopic) setTopic(initialTopic);
+  }, [initialTopic, prefillNonce]);
+
+  // Close preferences popover on outside click / Escape
   useEffect(() => {
     if (!showPrefs) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -241,9 +345,42 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     };
   }, [showPrefs]);
 
+  // Global Cmd/Ctrl+K focuses style search
   useEffect(() => {
-    if (initialTopic) setTopic(initialTopic);
-  }, [initialTopic, prefillNonce]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (navView !== "templates" && navView !== "create") setNavView("templates");
+        setTimeout(() => searchInputRef.current?.focus(), 40);
+      } else if (e.key === "Escape" && lightboxId) {
+        setLightboxId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [navView, lightboxId]);
+
+  // Recording timer
+  useEffect(() => {
+    if (voiceState !== "recording") {
+      setVoiceSeconds(0);
+      return;
+    }
+    const id = window.setInterval(() => setVoiceSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [voiceState]);
+
+  // Cleanup active mic stream on unmount
+  useEffect(() => {
+    return () => {
+      mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+      try {
+        speechRecRef.current?.stop();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
 
   const showcasePreviews = useMemo(
     () =>
@@ -260,14 +397,69 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     [customTheme],
   );
 
-  const filteredThemes = useMemo(
-    () =>
-      allThemes.filter((th) => {
-        if (themeFilter === "light") return !th.isDark;
-        if (themeFilter === "dark") return Boolean(th.isDark);
-        return true;
-      }),
-    [allThemes, themeFilter],
+  const selectedTheme = useMemo(
+    () => allThemes.find((th) => th.id === themeId) ?? allThemes[0],
+    [allThemes, themeId],
+  );
+
+  const activeStageEntry = useMemo(
+    () => showcasePreviews.find((s) => s.item.id === stageShowcaseId) ?? showcasePreviews[1],
+    [showcasePreviews, stageShowcaseId],
+  );
+
+  const stageTheme = stageFollowTheme ? selectedTheme : activeStageEntry.theme;
+  const stageTotal = activeStageEntry.deck.slides.length;
+  const safeStageIdx = Math.min(stageSlideIdx, Math.max(0, stageTotal - 1));
+  const stageSlide = activeStageEntry.deck.slides[safeStageIdx] ?? activeStageEntry.deck.slides[0];
+
+  // Auto-advance Live Stage smoothly unless paused
+  useEffect(() => {
+    if (!stageAutoPlay || stageTotal <= 1 || navView !== "create") return;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setStageSlideIdx((prev) => (prev + 1) % stageTotal);
+    }, 3600);
+    return () => window.clearInterval(id);
+  }, [stageAutoPlay, stageTotal, navView]);
+
+  const filteredThemes = useMemo(() => {
+    const q = styleQuery.trim().toLowerCase();
+    return allThemes.filter((th) => {
+      if (themeFilter === "light" && th.isDark) return false;
+      if (themeFilter === "dark" && !th.isDark) return false;
+      if (categoryFilter !== "all" && th.category && th.category !== categoryFilter) return false;
+      if (!q) return true;
+      const hay = [
+        th.name,
+        th.nameZh,
+        th.tagline ?? "",
+        th.taglineZh ?? "",
+        ...(th.tags ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [allThemes, themeFilter, categoryFilter, styleQuery]);
+
+  const filteredShowcases = useMemo(() => {
+    const q = styleQuery.trim().toLowerCase();
+    return showcasePreviews.filter(({ item, deck }) => {
+      if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
+      if (!q) return true;
+      return `${item.labelZh} ${item.labelEn} ${deck.title}`.toLowerCase().includes(q);
+    });
+  }, [showcasePreviews, categoryFilter, styleQuery]);
+
+  const lightboxEntry = useMemo(
+    () => (lightboxId ? showcasePreviews.find((s) => s.item.id === lightboxId) ?? null : null),
+    [lightboxId, showcasePreviews],
   );
 
   const handleFiles = async (files: FileList | null) => {
@@ -289,6 +481,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       if (res.extractedTheme) {
         setCustomTheme(res.extractedTheme);
         setThemeId(res.extractedTheme.id);
+        setStageFollowTheme(true);
       }
       if (res.warning) warnings.push(`${file.name}: ${res.warning}`);
     }
@@ -307,13 +500,182 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       const custom = buildBrandTheme(hex, file.name.replace(/\.[^.]+$/, ""));
       setCustomTheme(custom);
       setThemeId(custom.id);
+      setStageFollowTheme(true);
     } catch {
       setParseWarning(isEn ? "Could not read logo image colors." : "无法读取该 Logo 图片的颜色。");
     }
   };
 
-  const canSubmit = (topic.trim().length > 0 || uploadedSources.length > 0) && !isGenerating;
+  const appendTranscript = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    setTopic((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
+    textareaRef.current?.focus();
+  };
 
+  const stopVoiceDictation = () => {
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+      setVoiceState("idle");
+      return;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const toggleVoiceDictation = async () => {
+    setVoiceNotice(null);
+    if (voiceState === "transcribing") return;
+    if (voiceState === "recording") {
+      stopVoiceDictation();
+      return;
+    }
+
+    // Prefer Anna Host audio.transcribe via MediaRecorder when available; fallback to Web Speech API
+    const SpeechRecCtor =
+      typeof window !== "undefined"
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+
+    if (onTranscribeAudio && typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : MediaRecorder.isTypeSupported("audio/mp4")
+            ? "audio/mp4"
+            : "";
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        voiceChunksRef.current = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) voiceChunksRef.current.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((tr) => tr.stop());
+          mediaStreamRef.current = null;
+          mediaRecorderRef.current = null;
+          const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+          if (blob.size < 256) {
+            setVoiceState("idle");
+            return;
+          }
+          setVoiceState("transcribing");
+          try {
+            const b64 = await blobToBase64(blob);
+            const fmt = detectAudioFormat(blob.type);
+            const text = await onTranscribeAudio({
+              audioBase64: b64,
+              format: fmt,
+              language: locale === "en" ? "en" : "zh",
+            });
+            if (text) {
+              appendTranscript(text);
+            } else {
+              setVoiceNotice(isEn ? "No speech detected. Try speaking closer to the mic." : "未识别到清晰语音，请靠近麦克风重试。");
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg.includes("not_implemented") && SpeechRecCtor) {
+              setVoiceNotice(
+                isEn
+                  ? "Anna STT is offline in local mock mode — click Mic again to use browser speech recognition."
+                  : "本地离线模拟模式暂未接入平台语音转写，请再次点击麦克风使用浏览器实时语音输入。",
+              );
+            } else {
+              setVoiceNotice(
+                isEn ? `Voice transcription failed: ${msg}` : `语音转写失败：${msg}`,
+              );
+            }
+          } finally {
+            setVoiceState("idle");
+          }
+        };
+        mediaRecorderRef.current = recorder;
+        recorder.start();
+        setVoiceState("recording");
+        return;
+      } catch (err) {
+        // If user denied mic or device unavailable, surface clear hint
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!SpeechRecCtor) {
+          setVoiceNotice(
+            isEn
+              ? `Microphone access unavailable (${msg}). Please allow microphone permission.`
+              : `无法访问麦克风（${msg}），请检查浏览器或系统麦克风权限。`,
+          );
+          return;
+        }
+      }
+    }
+
+    if (SpeechRecCtor) {
+      try {
+        const rec = new SpeechRecCtor();
+        rec.lang = locale === "en" ? "en-US" : "zh-CN";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        rec.onresult = (ev: any) => {
+          const transcript = ev?.results?.[0]?.[0]?.transcript ?? "";
+          if (transcript) appendTranscript(transcript);
+        };
+        rec.onerror = (ev: any) => {
+          setVoiceNotice(
+            isEn
+              ? `Voice input error: ${ev?.error ?? "unknown"}`
+              : `语音识别中断：${ev?.error ?? "请重试"}`,
+          );
+          setVoiceState("idle");
+          speechRecRef.current = null;
+        };
+        rec.onend = () => {
+          setVoiceState("idle");
+          speechRecRef.current = null;
+        };
+        speechRecRef.current = rec;
+        rec.start();
+        setVoiceState("recording");
+        return;
+      } catch {
+        // fall through
+      }
+    }
+
+    setVoiceNotice(
+      isEn
+        ? "Voice input is not supported in this browser environment."
+        : "当前浏览器环境暂不支持语音录入，请直接输入文字或上传文档。",
+    );
+  };
+
+  const applyTemplateToComposer = (meta: ShowcaseMeta) => {
+    setNavView("create");
+    setTopic(isEn ? meta.promptSeedEn : meta.promptSeedZh);
+    setThemeId(meta.themeId);
+    setStageShowcaseId(meta.id);
+    setStageSlideIdx(0);
+    setStageFollowTheme(true);
+    setScenario(
+      meta.category === "finance"
+        ? "pitch"
+        : meta.category === "academic"
+          ? "academic"
+          : meta.category === "creative"
+            ? "pitch"
+            : "executive",
+    );
+    setCustomScenario("");
+    setLightboxId(null);
+    setTimeout(() => textareaRef.current?.focus(), 60);
+  };
+
+  const canSubmit = (topic.trim().length > 0 || uploadedSources.length > 0) && !isGenerating;
   const effectiveScenario: ScenarioType = customScenario.trim() || scenario;
   const effectiveLanguage: DeckLanguage = customLanguageMode
     ? customLanguage.trim() || "auto"
@@ -335,8 +697,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     });
   };
 
-  const scenarioDisplay =
-    SCENARIO_LABELS[locale][effectiveScenario] ?? effectiveScenario;
+  const scenarioDisplay = SCENARIO_LABELS[locale][effectiveScenario] ?? effectiveScenario;
   const langSuffix =
     effectiveLanguage === "auto"
       ? ""
@@ -347,134 +708,79 @@ export const CreationHub: React.FC<CreationHubProps> = ({
           : ` · ${effectiveLanguage}`;
   const prefSummary = `${slideCount} ${t.slidesUnit} · ${scenarioDisplay} · ${DENSITY_LABELS[locale][density]}${langSuffix}`;
 
+  const categoryOptions: Array<{ id: "all" | ThemeCategory; label: string }> = [
+    { id: "all", label: isEn ? "All" : "全部" },
+    { id: "executive", label: isEn ? "Executive" : "汇报复盘" },
+    { id: "tech", label: isEn ? "Tech & Launch" : "科技发布" },
+    { id: "finance", label: isEn ? "Pitch & Finance" : "金融路演" },
+    { id: "academic", label: isEn ? "Academic & Edu" : "学术教学" },
+    { id: "creative", label: isEn ? "Brand & Design" : "品牌创意" },
+  ];
+
+  const formatTimer = (sec: number) =>
+    `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+
   return (
-    <div className="flex h-full overflow-hidden">
-      {/* Left Navigation Rail */}
-      <aside
-        className="flex w-48 shrink-0 flex-col border-r xl:w-56"
-        style={{ background: "var(--sidebar-bg)", borderColor: "var(--border-subtle)" }}
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Original Top Cloud Bar (Breaks completely away from AnnaDeck's left-text-sidebar layout) */}
+      <header
+        className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-5"
+        style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
       >
-        <div className="flex items-center gap-2.5 px-4 py-4">
+        <button
+          type="button"
+          onClick={() => setNavView("create")}
+          className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left"
+        >
           <PrismMark size={30} />
-          <div className="min-w-0">
-            <div className="truncate text-[14.5px] font-semibold tracking-tight">PrismDeck</div>
-            <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-              {isEn ? "Slide Studio" : "棱镜演示工作台"}
+          <div className="leading-tight">
+            <div className="text-[14.5px] font-semibold tracking-tight">PrismDeck</div>
+            <div className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+              {isEn ? "Editorial Slide Studio" : "棱镜演示工作室"}
             </div>
           </div>
-        </div>
+        </button>
 
-        <nav className="flex flex-col gap-1 px-3 text-[13px]">
-          <button
-            type="button"
-            onClick={() => setNavView("create")}
-            className="flex cursor-pointer items-center gap-2.5 rounded-full px-3.5 py-2 font-medium transition"
-            style={{
-              background: navView === "create" ? "var(--brand)" : "transparent",
-              color: navView === "create" ? "var(--brand-fg)" : "var(--ink-secondary)",
-            }}
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>{isEn ? "New Deck" : "新建演示"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setNavView("create");
-              fileInputRef.current?.click();
-            }}
-            className="flex cursor-pointer items-center gap-2.5 rounded-full px-3.5 py-2 font-medium transition hover:bg-black/[0.04]"
-            style={{ color: "var(--ink-secondary)" }}
-          >
-            <Upload className="h-4 w-4 shrink-0" />
-            <span>{isEn ? "Import File" : "导入文档 / PPT"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onCreateBlank(aspectRatio, themeId)}
-            className="flex cursor-pointer items-center gap-2.5 rounded-full px-3.5 py-2 font-medium transition hover:bg-black/[0.04]"
-            style={{ color: "var(--ink-secondary)" }}
-          >
-            <PenTool className="h-4 w-4 shrink-0" />
-            <span>{isEn ? "Blank Canvas" : "空白画布"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setNavView("decks")}
-            className="flex cursor-pointer items-center justify-between rounded-full px-3.5 py-2 font-medium transition"
-            style={{
-              background: navView === "decks" ? "var(--brand)" : "transparent",
-              color: navView === "decks" ? "var(--brand-fg)" : "var(--ink-secondary)",
-            }}
-          >
-            <span className="flex items-center gap-2.5">
-              <FolderOpen className="h-4 w-4 shrink-0" />
-              <span>{isEn ? "My Decks" : "我的作品"}</span>
-            </span>
-            {recentDecks.length > 0 && (
-              <span className="text-[11px] opacity-70">{recentDecks.length}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setNavView("assets")}
-            className="flex cursor-pointer items-center justify-between rounded-full px-3.5 py-2 font-medium transition"
-            style={{
-              background: navView === "assets" ? "var(--brand)" : "transparent",
-              color: navView === "assets" ? "var(--brand-fg)" : "var(--ink-secondary)",
-            }}
-          >
-            <span className="flex items-center gap-2.5">
-              <ImageIcon className="h-4 w-4 shrink-0" />
-              <span>{isEn ? "Sources" : "参考素材"}</span>
-            </span>
-            {uploadedSources.length > 0 && (
-              <span className="text-[11px] opacity-70">{uploadedSources.length}</span>
-            )}
-          </button>
+        {/* Center Cirrus Segmented Navigation */}
+        <nav className="cir-tabs" role="tablist" aria-label="Workspace Views">
+          {(
+            [
+              ["create", isEn ? "Studio" : "创作台", 0],
+              ["templates", isEn ? "Templates" : "模板与风格", 0],
+              ["decks", isEn ? "My Decks" : "我的作品", recentDecks.length],
+              ["assets", isEn ? "Sources" : "素材库", uploadedSources.length],
+            ] as const
+          ).map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={navView === id}
+              data-active={navView === id}
+              onClick={() => setNavView(id)}
+              className="cir-tab"
+            >
+              <span>{label}</span>
+              {count > 0 && (
+                <span
+                  className="rounded-full px-1.5 text-[10px] font-semibold"
+                  style={{
+                    background:
+                      navView === id ? "rgba(255,255,255,0.2)" : "var(--signal-soft)",
+                    color: navView === id ? "var(--brand-fg)" : "var(--signal)",
+                  }}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          ))}
         </nav>
 
-        {/* Recent Works inside sidebar */}
-        <div
-          className="mt-4 flex-1 overflow-y-auto border-t px-4 py-3.5"
-          style={{ borderColor: "var(--border-subtle)" }}
-        >
-          <div className="mb-2 text-[11.5px] font-medium" style={{ color: "var(--ink-muted)" }}>
-            {isEn ? "Recent" : "最近打开"}
-          </div>
-          {recentDecks.length === 0 ? (
-            <p className="m-0 text-[12px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
-              {isEn ? "No saved decks yet." : "暂无保存的文稿"}
-            </p>
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              {recentDecks.slice(0, 8).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onOpenDeck(item.id)}
-                  className="cursor-pointer truncate rounded-lg px-2 py-1.5 text-left text-[12.5px] transition hover:bg-black/[0.04]"
-                  style={{ color: "var(--ink-secondary)" }}
-                  title={item.title}
-                >
-                  {item.title}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Bottom Utility Bar */}
-        <div
-          className="flex items-center justify-between border-t px-3.5 py-3 text-[12px]"
-          style={{ borderColor: "var(--border-subtle)" }}
-        >
+        {/* Right Utility Pill Group */}
+        <div className="flex items-center gap-2">
           <div
-            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium"
+            className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium sm:inline-flex"
             style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
             title={`${t.cuSpent}: ${totalSessionCu} CU`}
           >
@@ -484,28 +790,27 @@ export const CreationHub: React.FC<CreationHubProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onToggleLocale}
-              className="cursor-pointer rounded-full px-2 py-1 text-[12px] font-medium transition hover:bg-black/[0.05]"
-              style={{ color: "var(--ink-secondary)" }}
-              title="Switch Language"
-            >
-              {isEn ? "EN" : "中"}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleUiTheme}
-              className="cursor-pointer rounded-full p-1.5 transition hover:bg-black/[0.05]"
-              style={{ color: "var(--ink-secondary)" }}
-              title="Toggle Light/Dark"
-            >
-              {uiTheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onToggleLocale}
+            className="cir-btn-ghost"
+            style={{ height: 32, padding: "0 11px", fontSize: 12 }}
+            title="Switch Language"
+          >
+            {isEn ? "EN" : "中"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleUiTheme}
+            className="cir-btn-ghost"
+            style={{ height: 32, width: 32, padding: 0 }}
+            title="Toggle Light/Dark"
+          >
+            {uiTheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
         </div>
-      </aside>
+      </header>
 
       {/* Hidden File Inputs */}
       <input
@@ -530,557 +835,902 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         }}
       />
 
-      {/* Right Main Workspace */}
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        {navView === "create" && (
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-6 py-8 sm:px-8">
-            {/* Calm Editorial Hero */}
-            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
-              <div className="mb-3.5">
-                <PrismMark size={44} />
-              </div>
-              <h1
-                className="m-0 text-2xl font-semibold tracking-tight sm:text-[28px]"
-                style={{ letterSpacing: "-0.028em" }}
-              >
-                {isEn ? "Turn Ideas & Docs Into Clear Presentations" : "把想法与材料，变成可直接上台的演示文稿"}
-              </h1>
-              <p className="mt-2 max-w-lg text-[13.5px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
-                {isEn
-                  ? "Review the narrative outline first, edit native charts inline, and export 1:1 PowerPoint or live web decks."
-                  : "先确认结论型大纲再逐页生成，支持直接编辑图表与导出 1:1 可编辑 .pptx。"}
-              </p>
-
-              {isGenerating && (
-                <div className="mt-4">
-                  <DraftingStatusPill label={t.generatingOutline} />
-                </div>
+      {/* Workspace Body: Floating Cirrus Icon Dock + Open Canvas */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Signature Floating Vertical Pill Dock */}
+        <div className="hidden shrink-0 flex-col items-center justify-center pl-4 pr-1 sm:flex">
+          <div className="cir-dock" aria-label="Quick Actions">
+            <button
+              type="button"
+              data-active={navView === "create"}
+              onClick={() => setNavView("create")}
+              className="cir-dock__item"
+              title={isEn ? "New Deck" : "新建演示"}
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              data-active={voiceState === "recording"}
+              onClick={() => {
+                setNavView("create");
+                void toggleVoiceDictation();
+              }}
+              className="cir-dock__item"
+              style={
+                voiceState === "recording"
+                  ? { background: "var(--danger)", color: "#ffffff" }
+                  : undefined
+              }
+              title={isEn ? "Voice Dictation" : "语音口述主题"}
+            >
+              <Mic className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNavView("create");
+                fileInputRef.current?.click();
+              }}
+              className="cir-dock__item"
+              title={isEn ? "Import PPT / Docs" : "导入 PPT / 文档"}
+            >
+              <Upload className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onCreateBlank(aspectRatio, themeId)}
+              className="cir-dock__item"
+              title={isEn ? "Blank Canvas" : "空白画布"}
+            >
+              <PenTool className="h-4 w-4" />
+            </button>
+            <div className="my-0.5 h-[1px] w-5" style={{ background: "var(--border-subtle)" }} />
+            <button
+              type="button"
+              data-active={navView === "templates"}
+              onClick={() => setNavView("templates")}
+              className="cir-dock__item"
+              title={isEn ? "Templates & Styles" : "模板与风格广场"}
+            >
+              <Layers className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              data-active={navView === "decks"}
+              onClick={() => setNavView("decks")}
+              className="cir-dock__item"
+              title={isEn ? "My Decks" : "我的作品"}
+            >
+              <FolderOpen className="h-4 w-4" />
+              {recentDecks.length > 0 && (
+                <span
+                  className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+                  style={{ background: "var(--signal)" }}
+                >
+                  {recentDecks.length}
+                </span>
               )}
-            </div>
+            </button>
+          </div>
+        </div>
 
-            {/* Clean Focused Composer */}
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
-              <div
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  void handleFiles(e.dataTransfer.files);
-                }}
-                className="flex flex-col rounded-[22px] border p-4 sm:p-5"
-                style={{
-                  background: "var(--surface-1)",
-                  borderColor: "var(--border-subtle)",
-                  boxShadow: "var(--shadow-composer)",
-                }}
-              >
-                <textarea
-                  rows={3}
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                      e.preventDefault();
-                      submitOutline();
-                    }
-                  }}
-                  placeholder={t.promptPlaceholder}
-                  className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none placeholder:text-[#8a93a3]"
-                  style={{ color: "var(--ink-primary)" }}
-                />
-
-                {uploadedFileNames.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {uploadedFileNames.map((name, i) => (
-                      <span
-                        key={name + i}
-                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium"
-                        style={{
-                          background: "var(--signal-soft)",
-                          borderColor: "transparent",
-                          color: "var(--signal)",
-                        }}
-                      >
-                        <FileText className="h-3 w-3" />
-                        {name}
-                      </span>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadedSources([]);
-                        setUploadedFileNames([]);
+        {/* Main Scrollable Content */}
+        <main className="min-w-0 flex-1 overflow-y-auto">
+          {navView === "create" && (
+            <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-10 px-5 py-7 sm:px-7">
+              {/* Asymmetric 2-Column Editorial Studio Hero */}
+              <section className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.18fr_0.82fr]">
+                {/* LEFT COLUMN: Editorial Headline + Command Composer + Voice + Options */}
+                <div className="flex flex-col gap-4">
+                  <div>
+                    <div
+                      className="mb-2.5 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11.5px] font-medium"
+                      style={{
+                        background: "var(--surface-1)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-secondary)",
                       }}
-                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-full px-2 py-1 text-[11.5px] hover:bg-black/5"
-                      style={{ color: "var(--ink-muted)" }}
                     >
-                      <X className="h-3 w-3" />
-                      {isEn ? "Clear" : "清空"}
-                    </button>
-                  </div>
-                )}
-
-                {/* Calm Primary Action Bar */}
-                <div
-                  className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t pt-3.5"
-                  style={{ borderColor: "var(--border-subtle)" }}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Cirrus Segmented Aspect Ratio */}
-                    <div className="cir-tabs" role="tablist" aria-label="Aspect Ratio">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={aspectRatio === "16:9"}
-                        data-active={aspectRatio === "16:9"}
-                        onClick={() => setAspectRatio("16:9")}
-                        className="cir-tab"
-                      >
-                        <RectangleHorizontal className="h-3.5 w-3.5" />
-                        <span>{isEn ? "16:9" : "横版 16:9"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={aspectRatio === "9:16"}
-                        data-active={aspectRatio === "9:16"}
-                        onClick={() => setAspectRatio("9:16")}
-                        className="cir-tab"
-                      >
-                        <RectangleVertical className="h-3.5 w-3.5" />
-                        <span>{isEn ? "9:16" : "竖版 9:16"}</span>
-                      </button>
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--signal)" }} />
+                      <span>
+                        {isEn
+                          ? "Outline-first · Native editable .pptx · Live web share"
+                          : "大纲先行 · 1:1 可编辑 .pptx · 实时风格预览"}
+                      </span>
                     </div>
-
-                    {/* Floating Zero-Layout-Shift Preferences Popover */}
-                    <div ref={prefsRef} className="relative">
-                      <button
-                        type="button"
-                        aria-expanded={showPrefs}
-                        aria-haspopup="dialog"
-                        onClick={() => setShowPrefs((v) => !v)}
-                        className="cir-btn-ghost"
-                        style={
-                          showPrefs
-                            ? {
-                                borderColor: "var(--signal)",
-                                color: "var(--signal)",
-                                boxShadow: "0 0 0 3px var(--signal-ring)",
-                              }
-                            : undefined
-                        }
-                      >
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
-                        <span>{prefSummary}</span>
-                      </button>
-
-                      {showPrefs && (
-                        <div
-                          role="dialog"
-                          aria-label={isEn ? "Deck Preferences" : "生成偏好设置"}
-                          className="cir-popover absolute left-0 top-[calc(100%+10px)] z-40 w-[372px] max-w-[calc(100vw-3rem)] rounded-[20px] border p-4 text-left"
-                          style={{
-                            background: "var(--surface-1)",
-                            borderColor: "var(--border-subtle)",
-                            boxShadow: "var(--shadow-composer)",
-                          }}
-                        >
-                          <div className="space-y-4 text-[12px]">
-                            {/* Slide count: quick pills + custom number */}
-                            <div>
-                              <div className="mb-1.5 flex items-center justify-between">
-                                <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
-                                  {t.slideCount}
-                                </span>
-                                <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                                  {isEn ? "2–30 slides" : "支持自定义 2–30 页"}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <div className="cir-tabs flex-1" role="tablist" aria-label={t.slideCount}>
-                                  {[5, 8, 10, 12].map((n) => (
-                                    <button
-                                      key={n}
-                                      type="button"
-                                      role="tab"
-                                      aria-selected={slideCount === n && !customSlideInput}
-                                      data-active={slideCount === n && !customSlideInput}
-                                      onClick={() => {
-                                        setSlideCount(n);
-                                        setCustomSlideInput("");
-                                      }}
-                                      className="cir-tab flex-1"
-                                      style={{ height: 28, padding: "0 4px", fontSize: 12 }}
-                                    >
-                                      {n} {t.slidesUnit}
-                                    </button>
-                                  ))}
-                                </div>
-                                <div
-                                  className="cir-input-pill shrink-0"
-                                  style={{
-                                    height: 36,
-                                    width: 92,
-                                    padding: "0 10px",
-                                    borderColor: customSlideInput ? "var(--signal)" : undefined,
-                                    boxShadow: customSlideInput
-                                      ? "0 0 0 3px var(--signal-ring)"
-                                      : undefined,
-                                  }}
-                                >
-                                  <input
-                                    type="number"
-                                    min={2}
-                                    max={30}
-                                    value={customSlideInput}
-                                    onChange={(e) => {
-                                      const raw = e.target.value;
-                                      setCustomSlideInput(raw);
-                                      const parsed = Number(raw);
-                                      if (Number.isFinite(parsed) && parsed >= 2 && parsed <= 30) {
-                                        setSlideCount(Math.round(parsed));
-                                      }
-                                    }}
-                                    onBlur={() => {
-                                      if (!customSlideInput.trim()) return;
-                                      const clamped = Math.max(
-                                        2,
-                                        Math.min(30, Math.round(Number(customSlideInput) || 8)),
-                                      );
-                                      setSlideCount(clamped);
-                                      setCustomSlideInput(String(clamped));
-                                    }}
-                                    placeholder={isEn ? "Custom" : "自定义"}
-                                    aria-label={isEn ? "Custom slide count" : "自定义页数"}
-                                    className="w-full border-0 bg-transparent text-center text-[12px] font-medium outline-none"
-                                  />
-                                  <span className="shrink-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                                    {t.slidesUnit}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Scenario: preset chips + custom free-text */}
-                            <div>
-                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
-                                {t.scenario}
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => {
-                                  const active = !customScenario.trim() && scenario === k;
-                                  return (
-                                    <button
-                                      key={k}
-                                      type="button"
-                                      onClick={() => {
-                                        setScenario(k as ScenarioType);
-                                        setCustomScenario("");
-                                      }}
-                                      className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
-                                      style={{
-                                        background: active ? "var(--brand)" : "var(--surface-0)",
-                                        borderColor: active ? "var(--brand)" : "var(--border-subtle)",
-                                        color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
-                                      }}
-                                    >
-                                      {v}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              <div
-                                className="cir-input-pill mt-2 w-full"
-                                style={{
-                                  height: 36,
-                                  padding: "0 12px",
-                                  borderColor: customScenario.trim() ? "var(--signal)" : undefined,
-                                }}
-                              >
-                                <input
-                                  type="text"
-                                  value={customScenario}
-                                  onChange={(e) => setCustomScenario(e.target.value)}
-                                  placeholder={
-                                    isEn
-                                      ? "Or type custom scenario (e.g. Thesis defense, Sales proposal…)"
-                                      : "或自定义场景（如：毕业答辩、客户售前方案、培训课件…）"
-                                  }
-                                  aria-label={isEn ? "Custom scenario" : "自定义使用场景"}
-                                  className="w-full border-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a93a3]"
-                                />
-                                {customScenario && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setCustomScenario("")}
-                                    className="cursor-pointer rounded-full p-0.5 opacity-55 hover:opacity-100"
-                                    aria-label="Clear custom scenario"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Density segmented control */}
-                            <div>
-                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
-                                {t.density}
-                              </div>
-                              <div className="cir-tabs w-full" role="tablist" aria-label={t.density}>
-                                {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
-                                  <button
-                                    key={k}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={density === k}
-                                    data-active={density === k}
-                                    onClick={() => setDensity(k as DensityMode)}
-                                    className="cir-tab flex-1"
-                                    style={{ height: 28, padding: "0 6px", fontSize: 12 }}
-                                  >
-                                    {v}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-
-                            {/* Output language: preset segmented tabs + custom language */}
-                            <div>
-                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
-                                {t.language}
-                              </div>
-                              <div className="cir-tabs w-full" role="tablist" aria-label={t.language}>
-                                {(
-                                  [
-                                    ["auto", isEn ? "Auto" : "跟随主题"],
-                                    ["zh-CN", "中文"],
-                                    ["en", "English"],
-                                  ] as const
-                                ).map(([k, v]) => (
-                                  <button
-                                    key={k}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={!customLanguageMode && language === k}
-                                    data-active={!customLanguageMode && language === k}
-                                    onClick={() => {
-                                      setCustomLanguageMode(false);
-                                      setLanguage(k);
-                                    }}
-                                    className="cir-tab flex-1"
-                                    style={{ height: 28, padding: "0 6px", fontSize: 12 }}
-                                  >
-                                    {v}
-                                  </button>
-                                ))}
-                                <button
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={customLanguageMode}
-                                  data-active={customLanguageMode}
-                                  onClick={() => setCustomLanguageMode(true)}
-                                  className="cir-tab flex-1"
-                                  style={{ height: 28, padding: "0 6px", fontSize: 12 }}
-                                >
-                                  {isEn ? "Custom" : "其他语言"}
-                                </button>
-                              </div>
-                              {customLanguageMode && (
-                                <div
-                                  className="cir-input-pill mt-2 w-full"
-                                  style={{
-                                    height: 36,
-                                    padding: "0 12px",
-                                    borderColor: customLanguage.trim() ? "var(--signal)" : undefined,
-                                  }}
-                                >
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    value={customLanguage}
-                                    onChange={(e) => setCustomLanguage(e.target.value)}
-                                    placeholder={
-                                      isEn
-                                        ? "e.g. Japanese, Bilingual EN/ZH, Français…"
-                                        : "输入目标语言（如：日语、中英双语、法语…）"
-                                    }
-                                    aria-label={isEn ? "Custom language" : "自定义文稿语言"}
-                                    className="w-full border-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a93a3]"
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Self-explanatory File Attach Pill */}
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="cir-btn-ghost"
-                      title={t.dropFiles}
+                    <h1
+                      className="m-0 text-[26px] font-semibold leading-[1.18] tracking-tight sm:text-[31px]"
+                      style={{ letterSpacing: "-0.03em" }}
                     >
-                      <Paperclip className="h-3.5 w-3.5" />
-                      <span>{isEn ? "Attach Docs" : "附加材料"}</span>
-                    </button>
-                  </div>
-
-                  {/* Signature Obsidian Cirrus Pill CTA */}
-                  <button
-                    type="button"
-                    disabled={!canSubmit}
-                    onClick={submitOutline}
-                    className="cir-btn"
-                  >
-                    <span>{isGenerating ? t.generatingOutline : t.generateOutline}</span>
-                    <CirArrowUpRight />
-                  </button>
-                </div>
-              </div>
-
-              {/* Clean Cirrus Option Bar: Tactile Web Research Toggle + Clear Secondary Paths */}
-              <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={useWebSearch}
-                  onClick={() => setUseWebSearch((v) => !v)}
-                  className="flex cursor-pointer items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition hover:border-[var(--border-strong)]"
-                  style={{
-                    background: "var(--surface-1)",
-                    borderColor: useWebSearch ? "var(--signal)" : "var(--border-subtle)",
-                  }}
-                >
-                  <span className="cir-switch" data-checked={useWebSearch} aria-hidden="true">
-                    <span className="cir-switch__thumb" />
-                  </span>
-                  <span>
-                    <span className="block text-[13px] font-medium leading-tight">
-                      {isEn ? "Live Web Research" : "联网实时查证"}
-                    </span>
-                    <span
-                      className="mt-0.5 block text-[11.5px]"
+                      {isEn
+                        ? "State your thesis. We craft the stage-ready deck."
+                        : "说清你的观点，剩下的交给我们排版。"}
+                    </h1>
+                    <p
+                      className="mt-2 mb-0 max-w-xl text-[13.5px] leading-relaxed"
                       style={{ color: "var(--ink-muted)" }}
                     >
                       {isEn
-                        ? "Searches live web facts and attaches source links"
-                        : "自动检索最新公开数据并在页脚标注来源链接"}
-                    </span>
-                  </span>
-                </button>
+                        ? "Type, dictate by voice, or drop reports & old .pptx files. Preview your visual style live on the right before generating."
+                        : "支持输入主题、语音口述，或拖入文档与旧 PPT 翻新；右侧可实时预演所选风格的真实版式与图表效果。"}
+                    </p>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn ? "Try:" : "试试："}
-                  </span>
-                  {(isEn
-                    ? [
-                        { label: "Q3 Growth Review", prompt: "Q3 product growth review: key KPIs, retention drivers, and Q4 roadmap" },
-                        { label: "Seed Pitch Deck", prompt: "Series A pitch deck for an AI energy scheduling startup with market size and traction" },
-                        { label: "Product Launch", prompt: "Keynote presentation for launching PrismOS 3.0 creative productivity suite" },
-                      ]
-                    : [
-                        { label: "季度经营复盘", prompt: "Q3 产品增长与业务复盘汇报：核心指标、增长归因、面临挑战与 Q4 重点规划" },
-                        { label: "商业融资路演", prompt: "新能源 AI 调度平台 A 轮融资路演：行业痛点、技术壁垒、商业化增速与融资用途" },
-                        { label: "新品发布演讲", prompt: "新一代智能协作套件 3.0 发布会主题演讲：设计理念、核心突破与客户案例" },
-                      ]
-                  ).map((chip) => (
-                    <button
-                      key={chip.label}
-                      type="button"
-                      onClick={() => setTopic(chip.prompt)}
-                      className="cir-btn-ghost"
-                      style={{ height: 30, padding: "0 11px", fontSize: 12 }}
+                  {/* Flagship Command Composer */}
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      void handleFiles(e.dataTransfer.files);
+                    }}
+                    className="flex flex-col rounded-[22px] border p-4 sm:p-5"
+                    style={{
+                      background: "var(--surface-1)",
+                      borderColor:
+                        voiceState === "recording" ? "var(--danger)" : "var(--border-subtle)",
+                      boxShadow: "var(--shadow-composer)",
+                    }}
+                  >
+                    <textarea
+                      ref={textareaRef}
+                      rows={4}
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                          e.preventDefault();
+                          submitOutline();
+                        }
+                      }}
+                      placeholder={t.promptPlaceholder}
+                      className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none placeholder:text-[#8a93a3]"
+                      style={{ color: "var(--ink-primary)" }}
+                    />
+
+                    {/* Live Voice Recording / Transcribing / Generating Feedback */}
+                    {(voiceState !== "idle" || isGenerating) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {voiceState === "recording" && (
+                          <button
+                            type="button"
+                            onClick={stopVoiceDictation}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium"
+                            style={{
+                              background: "rgba(220, 38, 38, 0.08)",
+                              borderColor: "var(--danger)",
+                              color: "var(--danger)",
+                            }}
+                          >
+                            <span className="inline-flex h-3 items-center gap-0.5" aria-hidden="true">
+                              <span className="cir-voice-bar" />
+                              <span className="cir-voice-bar" />
+                              <span className="cir-voice-bar" />
+                              <span className="cir-voice-bar" />
+                            </span>
+                            <span>
+                              {isEn
+                                ? `Listening ${formatTimer(voiceSeconds)} · Click to finish`
+                                : `正在聆听 ${formatTimer(voiceSeconds)} · 点击结束转写`}
+                            </span>
+                            <Square className="h-3 w-3 fill-current" />
+                          </button>
+                        )}
+                        {voiceState === "transcribing" && (
+                          <DraftingStatusPill
+                            label={isEn ? "Transcribing voice…" : "正在转写语音内容…"}
+                          />
+                        )}
+                        {isGenerating && <DraftingStatusPill label={t.generatingOutline} />}
+                      </div>
+                    )}
+
+                    {uploadedFileNames.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {uploadedFileNames.map((name, i) => (
+                          <span
+                            key={name + i}
+                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium"
+                            style={{ background: "var(--signal-soft)", color: "var(--signal)" }}
+                          >
+                            <FileText className="h-3 w-3" />
+                            {name}
+                          </span>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadedSources([]);
+                            setUploadedFileNames([]);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full px-2 py-1 text-[11.5px] hover:bg-black/5"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          <X className="h-3 w-3" />
+                          {isEn ? "Clear" : "清空"}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Primary Action Bar inside Composer */}
+                    <div
+                      className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+                      style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      {chip.label}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {/* Aspect Ratio Segmented Pill */}
+                        <div className="cir-tabs" role="tablist" aria-label="Aspect Ratio">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={aspectRatio === "16:9"}
+                            data-active={aspectRatio === "16:9"}
+                            onClick={() => setAspectRatio("16:9")}
+                            className="cir-tab"
+                            style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+                          >
+                            <RectangleHorizontal className="h-3 w-3" />
+                            <span>16:9</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={aspectRatio === "9:16"}
+                            data-active={aspectRatio === "9:16"}
+                            onClick={() => setAspectRatio("9:16")}
+                            className="cir-tab"
+                            style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+                          >
+                            <RectangleVertical className="h-3 w-3" />
+                            <span>9:16</span>
+                          </button>
+                        </div>
+
+                        {/* Zero-Layout-Shift Floating Preferences Popover */}
+                        <div ref={prefsRef} className="relative">
+                          <button
+                            type="button"
+                            aria-expanded={showPrefs}
+                            aria-haspopup="dialog"
+                            onClick={() => setShowPrefs((v) => !v)}
+                            className="cir-btn-ghost"
+                            style={{
+                              height: 34,
+                              padding: "0 11px",
+                              fontSize: 12,
+                              ...(showPrefs
+                                ? {
+                                    borderColor: "var(--signal)",
+                                    color: "var(--signal)",
+                                    boxShadow: "0 0 0 3px var(--signal-ring)",
+                                  }
+                                : {}),
+                            }}
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                            <span className="max-w-[144px] truncate">{prefSummary}</span>
+                          </button>
+
+                          {showPrefs && (
+                            <div
+                              role="dialog"
+                              aria-label={isEn ? "Deck Preferences" : "生成偏好设置"}
+                              className="cir-popover absolute left-0 top-[calc(100%+10px)] z-40 w-[372px] max-w-[calc(100vw-3rem)] rounded-[20px] border p-4 text-left"
+                              style={{
+                                background: "var(--surface-1)",
+                                borderColor: "var(--border-subtle)",
+                                boxShadow: "var(--shadow-composer)",
+                              }}
+                            >
+                              <div className="space-y-4 text-[12px]">
+                                {/* Slide count: quick pills + custom number */}
+                                <div>
+                                  <div className="mb-1.5 flex items-center justify-between">
+                                    <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                                      {t.slideCount}
+                                    </span>
+                                    <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                                      {isEn ? "Custom 2–30 slides" : "支持自定义 2–30 页"}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <div className="cir-tabs flex-1" role="tablist" aria-label={t.slideCount}>
+                                      {[5, 8, 10, 12].map((n) => (
+                                        <button
+                                          key={n}
+                                          type="button"
+                                          role="tab"
+                                          aria-selected={slideCount === n && !customSlideInput}
+                                          data-active={slideCount === n && !customSlideInput}
+                                          onClick={() => {
+                                            setSlideCount(n);
+                                            setCustomSlideInput("");
+                                          }}
+                                          className="cir-tab flex-1"
+                                          style={{ height: 28, padding: "0 4px", fontSize: 12 }}
+                                        >
+                                          {n} {t.slidesUnit}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div
+                                      className="cir-input-pill shrink-0"
+                                      style={{
+                                        height: 36,
+                                        width: 92,
+                                        padding: "0 10px",
+                                        borderColor: customSlideInput ? "var(--signal)" : undefined,
+                                        boxShadow: customSlideInput
+                                          ? "0 0 0 3px var(--signal-ring)"
+                                          : undefined,
+                                      }}
+                                    >
+                                      <input
+                                        type="number"
+                                        min={2}
+                                        max={30}
+                                        value={customSlideInput}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          setCustomSlideInput(raw);
+                                          const parsed = Number(raw);
+                                          if (Number.isFinite(parsed) && parsed >= 2 && parsed <= 30) {
+                                            setSlideCount(Math.round(parsed));
+                                          }
+                                        }}
+                                        onBlur={() => {
+                                          if (!customSlideInput.trim()) return;
+                                          const clamped = Math.max(
+                                            2,
+                                            Math.min(30, Math.round(Number(customSlideInput) || 8)),
+                                          );
+                                          setSlideCount(clamped);
+                                          setCustomSlideInput(String(clamped));
+                                        }}
+                                        placeholder={isEn ? "Custom" : "自定义"}
+                                        aria-label={isEn ? "Custom slide count" : "自定义页数"}
+                                        className="w-full border-0 bg-transparent text-center text-[12px] font-medium outline-none"
+                                      />
+                                      <span className="shrink-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                                        {t.slidesUnit}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Scenario: preset chips + custom free-text */}
+                                <div>
+                                  <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                    {t.scenario}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => {
+                                      const active = !customScenario.trim() && scenario === k;
+                                      return (
+                                        <button
+                                          key={k}
+                                          type="button"
+                                          onClick={() => {
+                                            setScenario(k as ScenarioType);
+                                            setCustomScenario("");
+                                          }}
+                                          className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
+                                          style={{
+                                            background: active ? "var(--brand)" : "var(--surface-0)",
+                                            borderColor: active ? "var(--brand)" : "var(--border-subtle)",
+                                            color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
+                                          }}
+                                        >
+                                          {v}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div
+                                    className="cir-input-pill mt-2 w-full"
+                                    style={{
+                                      height: 36,
+                                      padding: "0 12px",
+                                      borderColor: customScenario.trim() ? "var(--signal)" : undefined,
+                                    }}
+                                  >
+                                    <input
+                                      type="text"
+                                      value={customScenario}
+                                      onChange={(e) => setCustomScenario(e.target.value)}
+                                      placeholder={
+                                        isEn
+                                          ? "Or custom scenario (e.g. Thesis defense, Sales pitch…)"
+                                          : "或自定义场景（如：毕业答辩、客户售前方案、培训课件…）"
+                                      }
+                                      aria-label={isEn ? "Custom scenario" : "自定义使用场景"}
+                                      className="w-full border-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a93a3]"
+                                    />
+                                    {customScenario && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCustomScenario("")}
+                                        className="cursor-pointer rounded-full p-0.5 opacity-55 hover:opacity-100"
+                                        aria-label="Clear custom scenario"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Density */}
+                                <div>
+                                  <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                    {t.density}
+                                  </div>
+                                  <div className="cir-tabs w-full" role="tablist" aria-label={t.density}>
+                                    {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
+                                      <button
+                                        key={k}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={density === k}
+                                        data-active={density === k}
+                                        onClick={() => setDensity(k as DensityMode)}
+                                        className="cir-tab flex-1"
+                                        style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                      >
+                                        {v}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {/* Language */}
+                                <div>
+                                  <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                    {t.language}
+                                  </div>
+                                  <div className="cir-tabs w-full" role="tablist" aria-label={t.language}>
+                                    {(
+                                      [
+                                        ["auto", isEn ? "Auto" : "跟随主题"],
+                                        ["zh-CN", "中文"],
+                                        ["en", "English"],
+                                      ] as const
+                                    ).map(([k, v]) => (
+                                      <button
+                                        key={k}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={!customLanguageMode && language === k}
+                                        data-active={!customLanguageMode && language === k}
+                                        onClick={() => {
+                                          setCustomLanguageMode(false);
+                                          setLanguage(k);
+                                        }}
+                                        className="cir-tab flex-1"
+                                        style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                      >
+                                        {v}
+                                      </button>
+                                    ))}
+                                    <button
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={customLanguageMode}
+                                      data-active={customLanguageMode}
+                                      onClick={() => setCustomLanguageMode(true)}
+                                      className="cir-tab flex-1"
+                                      style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                    >
+                                      {isEn ? "Custom" : "其他语言"}
+                                    </button>
+                                  </div>
+                                  {customLanguageMode && (
+                                    <div
+                                      className="cir-input-pill mt-2 w-full"
+                                      style={{
+                                        height: 36,
+                                        padding: "0 12px",
+                                        borderColor: customLanguage.trim() ? "var(--signal)" : undefined,
+                                      }}
+                                    >
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        value={customLanguage}
+                                        onChange={(e) => setCustomLanguage(e.target.value)}
+                                        placeholder={
+                                          isEn
+                                            ? "e.g. Japanese, Bilingual EN/ZH, Français…"
+                                            : "输入目标语言（如：日语、中英双语、法语…）"
+                                        }
+                                        aria-label={isEn ? "Custom language" : "自定义文稿语言"}
+                                        className="w-full border-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a93a3]"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Voice Dictation Button */}
+                        <button
+                          type="button"
+                          onClick={() => void toggleVoiceDictation()}
+                          disabled={voiceState === "transcribing"}
+                          className="cir-btn-ghost"
+                          style={{
+                            height: 34,
+                            padding: "0 10px",
+                            fontSize: 12,
+                            ...(voiceState === "recording"
+                              ? {
+                                  borderColor: "var(--danger)",
+                                  color: "var(--danger)",
+                                  background: "rgba(220, 38, 38, 0.06)",
+                                }
+                              : {}),
+                          }}
+                          title={isEn ? "Dictate topic by voice" : "点击语音口述主题"}
+                        >
+                          <Mic className="h-3.5 w-3.5" />
+                          <span>
+                            {voiceState === "recording"
+                              ? isEn
+                                ? "Stop"
+                                : "结束"
+                              : isEn
+                                ? "Voice"
+                                : "语音"}
+                          </span>
+                        </button>
+
+                        {/* Attach Docs */}
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="cir-btn-ghost"
+                          style={{ height: 34, padding: "0 10px", fontSize: 12 }}
+                          title={t.dropFiles}
+                        >
+                          <Paperclip className="h-3.5 w-3.5" />
+                          <span>{isEn ? "Docs" : "材料"}</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!canSubmit}
+                        onClick={submitOutline}
+                        className="cir-btn cir-btn-sm"
+                        style={{ height: 36, padding: "0 16px" }}
+                      >
+                        <span>{isGenerating ? t.generatingOutline : t.generateOutline}</span>
+                        <CirArrowUpRight />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Tactile Web Search Toggle + Quick Prompt Chips */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={useWebSearch}
+                      onClick={() => setUseWebSearch((v) => !v)}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition hover:border-[var(--border-strong)]"
+                      style={{
+                        background: "var(--surface-1)",
+                        borderColor: useWebSearch ? "var(--signal)" : "var(--border-subtle)",
+                      }}
+                    >
+                      <span className="cir-switch" data-checked={useWebSearch} aria-hidden="true">
+                        <span className="cir-switch__thumb" />
+                      </span>
+                      <span>
+                        <span className="block text-[12.5px] font-medium leading-tight">
+                          {isEn ? "Live Web Research" : "联网实时查证"}
+                        </span>
+                        <span
+                          className="mt-0.5 block text-[11px]"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          {isEn
+                            ? "Auto-fetch verified web facts & source links"
+                            : "自动检索最新公开数据并在页脚标注来源"}
+                        </span>
+                      </span>
                     </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(isEn
+                        ? [
+                            { label: "Q3 Review", id: "executive-review" as ShowcaseId },
+                            { label: "Pitch Deck", id: "startup-pitch" as ShowcaseId },
+                            { label: "Course Deck", id: "course-lecture" as ShowcaseId },
+                          ]
+                        : [
+                            { label: "季度复盘", id: "executive-review" as ShowcaseId },
+                            { label: "融资路演", id: "startup-pitch" as ShowcaseId },
+                            { label: "专题教学", id: "course-lecture" as ShowcaseId },
+                          ]
+                      ).map((chip) => {
+                        const meta = SHOWCASE_ITEMS.find((s) => s.id === chip.id)!;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => applyTemplateToComposer(meta)}
+                            className="cir-btn-ghost"
+                            style={{ height: 30, padding: "0 11px", fontSize: 12 }}
+                          >
+                            {chip.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {(voiceNotice || parseWarning || errorMessage) && (
+                    <div
+                      className="rounded-2xl border px-4 py-2.5 text-[12.5px]"
+                      style={{
+                        borderColor: errorMessage ? "var(--danger)" : "var(--warn)",
+                        color: errorMessage ? "var(--danger)" : "var(--warn)",
+                        background: "var(--surface-1)",
+                      }}
+                    >
+                      {errorMessage || voiceNotice || parseWarning}
+                    </div>
+                  )}
+                </div>
+
+                {/* RIGHT COLUMN: Signature Live Interactive Preview Stage */}
+                <div
+                  className="cir-card flex flex-col gap-3 p-4"
+                  style={{ borderRadius: 22, boxShadow: "var(--shadow-composer)" }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ background: stageTheme.accent }}
+                        />
+                        <span className="truncate">
+                          {isEn ? activeStageEntry.item.labelEn : activeStageEntry.item.labelZh}
+                        </span>
+                        <span style={{ color: "var(--border-strong)" }}>·</span>
+                        <span className="truncate font-normal" style={{ color: "var(--ink-muted)" }}>
+                          {isEn ? stageTheme.name : stageTheme.nameZh}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setStageAutoPlay((v) => !v)}
+                        className="cursor-pointer rounded-full p-1.5 transition hover:bg-black/[0.05]"
+                        style={{ color: "var(--ink-muted)" }}
+                        title={stageAutoPlay ? (isEn ? "Pause preview" : "暂停轮播") : isEn ? "Play preview" : "自动轮播"}
+                      >
+                        {stageAutoPlay ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLightboxId(activeStageEntry.item.id);
+                          setLightboxSlideIdx(safeStageIdx);
+                        }}
+                        className="cursor-pointer rounded-full p-1.5 transition hover:bg-black/[0.05]"
+                        style={{ color: "var(--ink-muted)" }}
+                        title={isEn ? "Expand preview" : "放大预览"}
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Morphed Slide Canvas (Reacts instantly to Theme + 16:9 / 9:16!) */}
+                  <div
+                    className="flex items-center justify-center overflow-hidden rounded-2xl border p-2.5"
+                    style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div
+                      key={`${stageSlide.id}-${stageTheme.id}-${aspectRatio}`}
+                      className="pd-showcase-swap pointer-events-none w-full"
+                      style={{ maxWidth: aspectRatio === "9:16" ? 185 : "100%" }}
+                    >
+                      <SlideCanvas
+                        slide={stageSlide}
+                        theme={stageTheme}
+                        density={density}
+                        aspectRatio={aspectRatio}
+                        slideNumber={safeStageIdx + 1}
+                        interactive={false}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Interactive Scrubbing Timeline Slider */}
+                  <div className="flex items-center gap-2.5 px-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStageAutoPlay(false);
+                        setStageSlideIdx((prev) => (prev - 1 + stageTotal) % stageTotal);
+                      }}
+                      className="cursor-pointer rounded-full p-1 hover:bg-black/[0.05]"
+                      aria-label={isEn ? "Previous preview slide" : "上一页预览"}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0, stageTotal - 1)}
+                      value={safeStageIdx}
+                      onChange={(e) => {
+                        setStageAutoPlay(false);
+                        setStageSlideIdx(Number(e.target.value));
+                      }}
+                      className="cir-scrubber flex-1"
+                      aria-label={isEn ? "Scrub slide preview" : "拖动切换预览页"}
+                    />
+                    <span className="w-10 text-right text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
+                      {safeStageIdx + 1} / {stageTotal}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStageAutoPlay(false);
+                        setStageSlideIdx((prev) => (prev + 1) % stageTotal);
+                      }}
+                      className="cursor-pointer rounded-full p-1 hover:bg-black/[0.05]"
+                      aria-label={isEn ? "Next preview slide" : "下一页预览"}
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Direct Stage Actions */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onLoadDemo(activeStageEntry.item.id, stageTheme.id)}
+                      className="cir-btn-ghost flex-1"
+                      style={{ height: 34 }}
+                    >
+                      <span>{t.demoBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyTemplateToComposer(activeStageEntry.item)}
+                      className="cir-btn cir-btn-sm flex-1"
+                    >
+                      <span>{isEn ? "Use This Style" : "套用同款风格"}</span>
+                      <CirArrowUpRight />
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Curated Multi-Slide Starter Templates (8 Templates) */}
+              <section>
+                <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="m-0 text-[16px] font-semibold tracking-tight">
+                      {isEn ? "Starter Templates & Showcases" : "场景模板与实战参考"}
+                    </h2>
+                    <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+                      {isEn
+                        ? "Hover any card to sync with the Live Stage above, or click Preview to scrub every slide."
+                        : "悬停卡片可在上方实时预览，点击「预览」可大图拖动翻页，点击标题直接打开编辑。"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNavView("templates")}
+                    className="cir-btn-ghost"
+                    style={{ height: 32 }}
+                  >
+                    <span>{isEn ? "Browse All 16 Styles" : "浏览全部 16 套风格"}</span>
+                    <CirArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                  {showcasePreviews.slice(0, 8).map(({ item, deck, theme }, cardIndex) => (
+                    <ShowcaseGridCard
+                      key={item.id}
+                      item={item}
+                      deck={deck}
+                      theme={theme}
+                      cardIndex={cardIndex}
+                      isEn={isEn}
+                      slidesUnit={t.slidesUnit}
+                      activeInStage={stageShowcaseId === item.id}
+                      onOpen={() => onLoadDemo(item.id)}
+                      onInspect={() => {
+                        setLightboxId(item.id);
+                        setLightboxSlideIdx(0);
+                      }}
+                      onStagePreview={() => {
+                        setStageShowcaseId(item.id);
+                        setStageSlideIdx(1 % deck.slides.length);
+                        setStageFollowTheme(false);
+                      }}
+                    />
                   ))}
                 </div>
-              </div>
+              </section>
 
-              {parseWarning && (
-                <div
-                  className="rounded-2xl border px-4 py-2.5 text-[13px]"
-                  style={{
-                    borderColor: "var(--warn)",
-                    color: "var(--warn)",
-                    background: "var(--surface-1)",
-                  }}
-                >
-                  {parseWarning}
+              {/* Curated 16 Visual Styles Gallery with Multi-Dimensional Cirrus Filter + Search */}
+              <section className="pb-6">
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="m-0 text-[16px] font-semibold tracking-tight">
+                      {isEn ? "Visual Style Library (16 Curated Themes)" : "精选视觉风格库（16 套高对比配色）"}
+                    </h2>
+                    <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+                      {isEn
+                        ? "Click any style to preview it live in the stage above, or extract colors from your own logo."
+                        : "点击任意风格立即同步上方实时预览画布，也支持上传企业 Logo 自动生成专属主题。"}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Exact Cirrus Pill Search Bar with ⌘K */}
+                    <label className="cir-input-pill w-56" style={{ height: 36 }}>
+                      <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--ink-muted)" }} />
+                      <input
+                        ref={searchInputRef}
+                        type="search"
+                        value={styleQuery}
+                        onChange={(e) => setStyleQuery(e.target.value)}
+                        placeholder={isEn ? "Search style, industry…" : "搜风格、行业、色系…"}
+                        aria-label={isEn ? "Search visual styles" : "搜索视觉风格"}
+                        className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-[#8a93a3]"
+                      />
+                      <kbd className="cir-kbd">⌘ K</kbd>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => logoInputRef.current?.click()}
+                      className="cir-btn-ghost"
+                      style={{ height: 36 }}
+                    >
+                      <span>{isEn ? "+ Match Logo" : "+ 上传 Logo 取色"}</span>
+                    </button>
+                  </div>
                 </div>
-              )}
 
-              {errorMessage && (
-                <div
-                  className="rounded-2xl border px-4 py-2.5 text-[13px]"
-                  style={{
-                    borderColor: "var(--danger)",
-                    color: "var(--danger)",
-                    background: "var(--surface-1)",
-                  }}
-                >
-                  {errorMessage}
-                </div>
-              )}
-            </div>
+                {/* Clean Pill Filter Row */}
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {categoryOptions.map((cat) => {
+                      const active = categoryFilter === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setCategoryFilter(cat.id)}
+                          className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
+                          style={{
+                            background: active ? "var(--brand)" : "var(--surface-1)",
+                            borderColor: active ? "var(--brand)" : "var(--border-subtle)",
+                            color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
+                          }}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-            {/* Auto-Playing Showcase Gallery */}
-            <section>
-              <div className="mb-3.5 flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h2 className="m-0 text-[15.5px] font-semibold tracking-tight">
-                    {isEn ? "Featured Showcases" : "精选示例"}
-                  </h2>
-                  <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? "Hover to pause preview, or click any deck to open and customize."
-                      : "悬停可暂停播放，点击任意案例即可直接打开编辑与导出。"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onLoadDemo("executive-review")}
-                  className="cir-btn-ghost"
-                >
-                  <span>{t.demoBtn}</span>
-                  <CirArrowUpRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-                {showcasePreviews.map(({ item, deck, theme }, cardIndex) => (
-                  <ShowcaseCard
-                    key={item.id}
-                    item={item}
-                    deck={deck}
-                    theme={theme}
-                    cardIndex={cardIndex}
-                    isEn={isEn}
-                    slidesUnit={t.slidesUnit}
-                    onSelect={() => onLoadDemo(item.id)}
-                  />
-                ))}
-              </div>
-            </section>
-
-            {/* Visual Theme Gallery */}
-            <section className="pb-4">
-              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="m-0 text-[15.5px] font-semibold tracking-tight">
-                    {isEn ? "Visual Style" : "选择演示风格"}
-                  </h2>
-                  <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? "Switch themes anytime after generation, or upload a logo to match your brand."
-                      : "生成后也可随时一键切换整套配色，支持上传企业 Logo 自动匹配品牌色。"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="cir-tabs" role="tablist" aria-label="Theme Filter">
+                  <div className="cir-tabs" role="tablist" aria-label="Theme Polarity">
                     {(
                       [
                         ["all", isEn ? "All" : "全部"],
@@ -1096,202 +1746,409 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         data-active={themeFilter === key}
                         onClick={() => setThemeFilter(key)}
                         className="cir-tab"
+                        style={{ height: 26, padding: "0 11px", fontSize: 12 }}
                       >
                         {label}
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                  {filteredThemes.map((th) => (
+                    <ThemePosterCard
+                      key={th.id}
+                      theme={th}
+                      selected={th.id === themeId}
+                      isEn={isEn}
+                      onSelect={() => {
+                        setThemeId(th.id);
+                        setStageFollowTheme(true);
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* Dedicated Templates & Styles Explorer View */}
+          {navView === "templates" && (
+            <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-7 px-6 py-8">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="m-0 text-xl font-semibold tracking-tight">
+                    {isEn ? "Templates & Visual Styles" : "模板与风格广场"}
+                  </h1>
+                  <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Filter by scenario, light/dark mood, or search keywords. Preview any multi-slide deck before starting."
+                      : "按行业场景与明暗色系筛选，支持大图翻页预览或直接套用同款风格创作。"}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="cir-input-pill w-60" style={{ height: 36 }}>
+                    <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--ink-muted)" }} />
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      value={styleQuery}
+                      onChange={(e) => setStyleQuery(e.target.value)}
+                      placeholder={isEn ? "Search templates & styles…" : "搜索模板、风格、行业…"}
+                      className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-[#8a93a3]"
+                    />
+                    <kbd className="cir-kbd">⌘ K</kbd>
+                  </label>
                   <button
                     type="button"
                     onClick={() => logoInputRef.current?.click()}
                     className="cir-btn-ghost"
+                    style={{ height: 36 }}
                   >
-                    <span>{isEn ? "+ Brand from Logo" : "+ 上传 Logo 取色"}</span>
+                    <span>{isEn ? "+ Match Logo" : "+ 上传 Logo 取色"}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                {filteredThemes.map((th) => {
-                  const selected = th.id === themeId;
-                  return (
-                    <button
-                      key={th.id}
-                      type="button"
-                      onClick={() => setThemeId(th.id)}
-                      data-selected={selected}
-                      className="cir-card pd-lift relative flex cursor-pointer flex-col overflow-hidden p-2 text-left"
-                    >
-                      <div
-                        className="relative flex aspect-[16/10] w-full flex-col justify-between rounded-[10px] p-3.5"
-                        style={{ background: th.bg, color: th.ink }}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {categoryOptions.map((cat) => {
+                    const active = categoryFilter === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryFilter(cat.id)}
+                        className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
+                        style={{
+                          background: active ? "var(--brand)" : "var(--surface-1)",
+                          borderColor: active ? "var(--brand)" : "var(--border-subtle)",
+                          color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
+                        }}
                       >
-                        <div
-                          className="h-1 w-8 rounded-full"
-                          style={{ background: th.accent }}
-                        />
-                        <div>
-                          <div className="text-[13.5px] font-bold leading-tight">
-                            {isEn ? th.name : th.nameZh}
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="cir-tabs">
+                  {(
+                    [
+                      ["all", isEn ? "All" : "全部"],
+                      ["light", isEn ? "Light" : "浅色"],
+                      ["dark", isEn ? "Dark" : "深色"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      data-active={themeFilter === key}
+                      onClick={() => setThemeFilter(key)}
+                      className="cir-tab"
+                      style={{ height: 26, padding: "0 11px", fontSize: 12 }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredShowcases.length > 0 && (
+                <section>
+                  <h2 className="mb-3 mt-0 text-[15px] font-semibold">
+                    {isEn ? "Multi-Slide Starter Decks" : "多页实战模板"}
+                  </h2>
+                  <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                    {filteredShowcases.map(({ item, deck, theme }, cardIndex) => (
+                      <ShowcaseGridCard
+                        key={item.id}
+                        item={item}
+                        deck={deck}
+                        theme={theme}
+                        cardIndex={cardIndex}
+                        isEn={isEn}
+                        slidesUnit={t.slidesUnit}
+                        activeInStage={false}
+                        onOpen={() => onLoadDemo(item.id)}
+                        onInspect={() => {
+                          setLightboxId(item.id);
+                          setLightboxSlideIdx(0);
+                        }}
+                        onStagePreview={() => {}}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section>
+                <h2 className="mb-3 mt-0 text-[15px] font-semibold">
+                  {isEn
+                    ? `Visual Styles (${filteredThemes.length})`
+                    : `视觉配色风格（${filteredThemes.length} 套）`}
+                </h2>
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                  {filteredThemes.map((th) => (
+                    <ThemePosterCard
+                      key={th.id}
+                      theme={th}
+                      selected={th.id === themeId}
+                      isEn={isEn}
+                      onSelect={() => {
+                        setThemeId(th.id);
+                        setStageFollowTheme(true);
+                        setNavView("create");
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* My Decks View */}
+          {navView === "decks" && (
+            <div className="mx-auto max-w-5xl px-8 py-8">
+              <div className="mb-6 flex items-center justify-between">
+                <div>
+                  <h1 className="m-0 text-xl font-semibold tracking-tight">
+                    {isEn ? "My Saved Decks" : "我的云端作品"}
+                  </h1>
+                  <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Stored automatically in Anna cloud storage."
+                      : "所有修改自动保存到云端，随时继续编辑或导出。"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNavView("create")}
+                  className="cir-btn cir-btn-sm"
+                >
+                  <span>{isEn ? "New Deck" : "新建演示"}</span>
+                  <CirArrowUpRight />
+                </button>
+              </div>
+              {recentDecks.length === 0 ? (
+                <div
+                  className="cir-card p-12 text-center text-[13px]"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  <Layers className="mx-auto mb-3 h-7 w-7 opacity-40" />
+                  {t.noRecentDecks}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {recentDecks.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => onOpenDeck(item.id)}
+                      className="cir-card pd-lift flex cursor-pointer flex-col justify-between p-4"
+                    >
+                      <div>
+                        <div className="line-clamp-2 text-[14.5px] font-semibold">{item.title}</div>
+                        {item.subtitle && (
+                          <div className="mt-1 line-clamp-2 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+                            {item.subtitle}
                           </div>
-                          <div className="mt-1.5 flex items-center gap-1">
-                            {th.chartPalette.slice(0, 4).map((hex, i) => (
-                              <span
-                                key={i}
-                                className="h-1.5 w-4 rounded-full"
-                                style={{ background: hex }}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                        {selected && (
-                          <span
-                            className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-white shadow-sm"
-                            style={{ background: "var(--signal)" }}
-                          >
-                            <Check className="h-3 w-3" />
-                          </span>
                         )}
                       </div>
-                      <div className="mt-2 flex items-center justify-between px-1 pb-0.5 text-[12px]">
-                        <span className="font-medium">{isEn ? th.name : th.nameZh}</span>
-                        <span style={{ color: "var(--ink-muted)" }}>
-                          {th.isDark ? (isEn ? "Dark" : "深色") : isEn ? "Light" : "浅色"}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* My Decks View */}
-        {navView === "decks" && (
-          <div className="mx-auto max-w-5xl px-8 py-8">
-            <div className="mb-6 flex items-center justify-between">
-              <div>
-                <h1 className="m-0 text-xl font-semibold tracking-tight">
-                  {isEn ? "My Saved Decks" : "我的云端作品"}
-                </h1>
-                <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
-                  {isEn
-                    ? "Stored automatically in Anna cloud storage."
-                    : "所有修改自动保存到 Anna 云端，随时继续编辑或导出。"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNavView("create")}
-                className="cir-btn cir-btn-sm"
-              >
-                <span>{isEn ? "New Deck" : "新建演示"}</span>
-                <CirArrowUpRight />
-              </button>
-            </div>
-            {recentDecks.length === 0 ? (
-              <div
-                className="cir-card p-12 text-center text-[13px]"
-                style={{ color: "var(--ink-muted)" }}
-              >
-                <Layers className="mx-auto mb-3 h-7 w-7 opacity-40" />
-                {t.noRecentDecks}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {recentDecks.map((item) => (
-                  <div
-                    key={item.id}
-                    onClick={() => onOpenDeck(item.id)}
-                    className="cir-card pd-lift flex cursor-pointer flex-col justify-between p-4"
-                  >
-                    <div>
-                      <div className="line-clamp-2 text-[14.5px] font-semibold">{item.title}</div>
-                      {item.subtitle && (
-                        <div className="mt-1 line-clamp-2 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
-                          {item.subtitle}
-                        </div>
-                      )}
-                    </div>
-                    <div
-                      className="mt-4 flex items-center justify-between text-[12px]"
-                      style={{ color: "var(--ink-muted)" }}
-                    >
-                      <span>
-                        {item.slideCount} {t.slidesUnit}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteDeck(item.id);
-                        }}
-                        className="cursor-pointer rounded-full p-1.5 hover:bg-black/5 hover:text-red-500"
-                        title={isEn ? "Delete deck" : "删除文稿"}
+                      <div
+                        className="mt-4 flex items-center justify-between text-[12px]"
+                        style={{ color: "var(--ink-muted)" }}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        <span>
+                          {item.slideCount} {t.slidesUnit}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteDeck(item.id);
+                          }}
+                          className="cursor-pointer rounded-full p-1.5 hover:bg-black/5 hover:text-red-500"
+                          title={isEn ? "Delete deck" : "删除文稿"}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
-        {/* Source Library View */}
-        {navView === "assets" && (
-          <div className="mx-auto max-w-5xl px-8 py-8">
-            <div className="mb-6 flex items-center justify-between">
-              <div>
-                <h1 className="m-0 text-xl font-semibold tracking-tight">
-                  {isEn ? "Uploaded Source Library" : "我的参考素材库"}
-                </h1>
-                <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
+          {/* Source Library View */}
+          {navView === "assets" && (
+            <div className="mx-auto max-w-5xl px-8 py-8">
+              <div className="mb-6 flex items-center justify-between">
+                <div>
+                  <h1 className="m-0 text-xl font-semibold tracking-tight">
+                    {isEn ? "Uploaded Source Library" : "我的参考素材库"}
+                  </h1>
+                  <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Uploaded documents are indexed locally and cited automatically on slides."
+                      : "导入的文档会自动整理为结构化素材，并在生成幻灯片时标注出处。"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="cir-btn cir-btn-sm"
+                >
+                  <span>{isEn ? "Upload Files" : "导入参考文档"}</span>
+                  <CirArrowUpRight />
+                </button>
+              </div>
+              {uploadedSources.length === 0 ? (
+                <div
+                  className="cir-card p-12 text-center text-[13px]"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  <ImageIcon className="mx-auto mb-3 h-7 w-7 opacity-40" />
                   {isEn
-                    ? "Uploaded documents are indexed locally and cited automatically on slides."
-                    : "导入的文档会自动整理为结构化素材，并在生成幻灯片时标注出处。"}
+                    ? "Upload .pptx, .docx, .csv, .md, or .pdf files to extract reference content and brand colors."
+                    : "上传 .pptx、.docx、.csv、.md 或 .pdf 文件，即可自动提取文档要点与品牌配色。"}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {uploadedSources.map((src) => (
+                    <div key={src.id} className="cir-card p-4 text-[13px]">
+                      <div className="font-semibold" style={{ color: "var(--signal)" }}>
+                        [{src.id}] {src.title}
+                      </div>
+                      <p
+                        className="mt-1 mb-0 leading-relaxed"
+                        style={{ color: "var(--ink-secondary)" }}
+                      >
+                        {src.excerpt}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Scrubbable Full-Size Showcase Preview Lightbox */}
+      {lightboxEntry && (
+        <div
+          onClick={() => setLightboxId(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="cir-popover flex w-full max-w-4xl flex-col gap-4 rounded-[24px] border p-5"
+            style={{
+              background: "var(--surface-1)",
+              borderColor: "var(--border-subtle)",
+              boxShadow: "var(--shadow-composer)",
+            }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="m-0 text-[15.5px] font-semibold">
+                  {isEn ? lightboxEntry.item.labelEn : lightboxEntry.item.labelZh}
+                </h3>
+                <p className="mt-0.5 mb-0 text-[12px]" style={{ color: "var(--ink-muted)" }}>
+                  {lightboxEntry.deck.title}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="cir-btn cir-btn-sm"
+                onClick={() => setLightboxId(null)}
+                className="cursor-pointer rounded-full p-1.5 opacity-65 transition hover:bg-black/5 hover:opacity-100"
               >
-                <span>{isEn ? "Upload Files" : "导入参考文档"}</span>
-                <CirArrowUpRight />
+                <X className="h-4 w-4" />
               </button>
             </div>
-            {uploadedSources.length === 0 ? (
-              <div
-                className="cir-card p-12 text-center text-[13px]"
-                style={{ color: "var(--ink-muted)" }}
-              >
-                {isEn
-                  ? "Upload .pptx, .docx, .csv, .md, or .pdf files to extract reference content and brand colors."
-                  : "上传 .pptx、.docx、.csv、.md 或 .pdf 文件，即可自动提取文档要点与品牌配色。"}
+
+            <div className="pointer-events-none overflow-hidden rounded-2xl">
+              <SlideCanvas
+                slide={
+                  lightboxEntry.deck.slides[
+                    Math.min(lightboxSlideIdx, lightboxEntry.deck.slides.length - 1)
+                  ]
+                }
+                theme={lightboxEntry.theme}
+                density={lightboxEntry.deck.density}
+                slideNumber={lightboxSlideIdx + 1}
+                interactive={false}
+              />
+            </div>
+
+            {/* Scrubber & Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-[220px] flex-1 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxSlideIdx(
+                      (prev) =>
+                        (prev - 1 + lightboxEntry.deck.slides.length) %
+                        lightboxEntry.deck.slides.length,
+                    )
+                  }
+                  className="cir-btn-ghost"
+                  style={{ height: 32, width: 32, padding: 0 }}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, lightboxEntry.deck.slides.length - 1)}
+                  value={lightboxSlideIdx}
+                  onChange={(e) => setLightboxSlideIdx(Number(e.target.value))}
+                  className="cir-scrubber flex-1"
+                />
+                <span className="w-12 text-center text-[12px] font-medium" style={{ color: "var(--ink-muted)" }}>
+                  {lightboxSlideIdx + 1} / {lightboxEntry.deck.slides.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxSlideIdx((prev) => (prev + 1) % lightboxEntry.deck.slides.length)
+                  }
+                  className="cir-btn-ghost"
+                  style={{ height: 32, width: 32, padding: 0 }}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
               </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {uploadedSources.map((src) => (
-                  <div key={src.id} className="cir-card p-4 text-[13px]">
-                    <div className="font-semibold" style={{ color: "var(--signal)" }}>
-                      [{src.id}] {src.title}
-                    </div>
-                    <p
-                      className="mt-1 mb-0 leading-relaxed"
-                      style={{ color: "var(--ink-secondary)" }}
-                    >
-                      {src.excerpt}
-                    </p>
-                  </div>
-                ))}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = lightboxEntry.item.id;
+                    setLightboxId(null);
+                    onLoadDemo(id);
+                  }}
+                  className="cir-btn-ghost"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>{isEn ? "Open in Studio" : "打开编辑 / 放映"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTemplateToComposer(lightboxEntry.item)}
+                  className="cir-btn cir-btn-sm"
+                >
+                  <span>{isEn ? "Create Similar Deck" : "创建类似演示文稿"}</span>
+                  <CirArrowUpRight />
+                </button>
               </div>
-            )}
+            </div>
           </div>
-        )}
-      </main>
+        </div>
+      )}
     </div>
   );
 };
