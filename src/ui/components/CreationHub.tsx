@@ -116,6 +116,18 @@ function detectAudioFormat(mimeType: string): "webm" | "m4a" | "ogg" | "wav" | "
   return "webm";
 }
 
+function formatRelativeTime(iso: string, isEn: boolean): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return isEn ? "Just now" : "刚刚";
+  if (diffMin < 60) return isEn ? `${diffMin}m ago` : `${diffMin} 分钟前`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return isEn ? `${diffHr}h ago` : `${diffHr} 小时前`;
+  const diffDay = Math.floor(diffHr / 24);
+  return isEn ? `${diffDay}d ago` : `${diffDay} 天前`;
+}
+
 const ShowcaseGridCard: React.FC<{
   item: ShowcaseMeta;
   deck: Deck;
@@ -1568,6 +1580,100 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   </div>
                 </div>
               </section>
+
+              {/* Conditional Zero-Click Resume Strip (only appears when user has saved decks) */}
+              {recentDecks.length > 0 && (
+                <section>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <h2 className="m-0 text-[15.5px] font-semibold tracking-tight">
+                        {isEn ? "Continue Editing" : "继续编辑"}
+                      </h2>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        style={{ background: "var(--surface-2)", color: "var(--ink-muted)" }}
+                      >
+                        {recentDecks.length}
+                      </span>
+                    </div>
+                    {recentDecks.length > 4 && (
+                      <button
+                        type="button"
+                        onClick={() => setNavView("decks")}
+                        className="cir-btn-ghost"
+                        style={{ height: 30, padding: "0 11px", fontSize: 12 }}
+                      >
+                        <span>{isEn ? "View All" : "查看全部"}</span>
+                        <CirArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {recentDecks.slice(0, 4).map((item) => {
+                      const deckTheme =
+                        allThemes.find((th) => th.id === item.themeId) ?? BUILT_IN_THEMES[0];
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => onOpenDeck(item.id)}
+                          className="cir-card pd-lift group relative flex cursor-pointer items-center gap-3 p-3 text-left"
+                          style={{ borderRadius: 16 }}
+                        >
+                          {/* Theme Color Swatch Badge */}
+                          <span
+                            className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl border"
+                            style={{
+                              background: deckTheme.bg,
+                              borderColor: deckTheme.border,
+                            }}
+                            aria-hidden="true"
+                          >
+                            <span
+                              className="h-1.5 w-5 rounded-full"
+                              style={{ background: deckTheme.accent }}
+                            />
+                            <span
+                              className="mt-1 h-1 w-3.5 rounded-full opacity-40"
+                              style={{ background: deckTheme.ink }}
+                            />
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[13px] font-semibold leading-snug">
+                              {item.title}
+                            </div>
+                            <div
+                              className="mt-0.5 flex items-center gap-1.5 text-[11.5px]"
+                              style={{ color: "var(--ink-muted)" }}
+                            >
+                              <span>
+                                {item.slideCount} {t.slidesUnit}
+                              </span>
+                              <span>·</span>
+                              <span className="truncate">
+                                {formatRelativeTime(item.updatedAt, isEn)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteDeck(item.id);
+                            }}
+                            className="cir-hover-row cursor-pointer rounded-full p-1.5 opacity-0 transition group-hover:opacity-70 hover:!opacity-100 hover:text-red-500"
+                            title={isEn ? "Delete deck" : "删除文稿"}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               {/* Focused 1-Row Starter Templates Preview (Full 8 live in Templates tab) */}
               <section>
