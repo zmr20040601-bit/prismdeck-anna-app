@@ -4,11 +4,19 @@ import {
   buildBatchRevisionPrompt,
   buildContinuePrompt,
   buildDeckStreamPrompt,
+  buildFreeformAgentPrompt,
   buildOutlinePrompt,
   createSlideStreamParser,
   parseBatchRevisionResponse,
+  parseFreeformAgentResponse,
   parseOutlineResponse,
 } from "../../src/domain/prompts/prompts";
+import { computeSlideLayout, getSlideDimensions } from "../../src/domain/layout/engine";
+import {
+  formatLassoInstruction,
+  hitTestLassoSelection,
+} from "../../src/domain/layout/lassoHitTest";
+import { BUILT_IN_THEMES } from "../../src/domain/theme/themes";
 import {
   applyAcceptedDiffs,
   computeSlideDiffs,
@@ -132,5 +140,107 @@ describe("AI prompts, resilient NDJSON stream parser & batch diff engine", () =>
     const applied = applyAcceptedDiffs(deck.slides, diffs, new Set([deck.slides[1].id]));
     expect(applied[1].title).toBe("Revised Slide 2 Title");
     expect(applied[4].title).toBe(deck.slides[4].title);
+  });
+
+  it("buildFreeformAgentPrompt & parseFreeformAgentResponse support deckPatch, slide updates preserving elements, additions and deletions", () => {
+    const deck = createDemoDeck("zh-CN");
+    deck.slides[0].elements = [
+      { id: "el-keep", kind: "text", x: 1, y: 1, w: 3, h: 1, text: "Custom Note" },
+    ];
+    const prompt = buildFreeformAgentPrompt(deck, 0, "换成深色宋体并加一页总结", "zh-CN");
+    expect(prompt.userPrompt).toContain("[PRISMDECK_FREEFORM_AGENT]");
+    expect(prompt.systemPrompt).toContain("[CIRCLED_REGION]");
+
+    const parsed = parseFreeformAgentResponse(
+      JSON.stringify({
+        reply: "已切换为深色宋体并新增总结页。",
+        deckPatch: {
+          themeId: "midnight-slate",
+          fontPreset: "serif",
+          allTransitions: "fade",
+          customBrandHex: "#1E40AF",
+        },
+        updatedSlides: [{ id: deck.slides[0].id, layout: "cover", title: "新封面标题" }],
+        addedSlides: [{ afterIndex: 0, slide: { layout: "bullets", title: "新增总结页", bullets: ["要点 A"] } }],
+        deletedSlideIds: [deck.slides[deck.slides.length - 1].id],
+      }),
+      deck,
+      0,
+    );
+
+    expect(parsed.reply).toContain("深色宋体");
+    expect(parsed.deckPatch?.fontPreset).toBe("serif");
+    expect(parsed.deckPatch?.allTransitions).toBe("fade");
+    expect(parsed.deckPatch?.customBrandHex).toBe("#1E40AF");
+    expect(parsed.updatedSlides[0].elements?.[0].id).toBe("el-keep");
+    expect(parsed.addedSlides).toHaveLength(1);
+    expect(parsed.addedSlides[0].slide.title).toBe("新增总结页");
+    expect(parsed.deletedSlideIds).toEqual([deck.slides[deck.slides.length - 1].id]);
+  });
+
+  it("hitTestLassoSelection accurately identifies circled slide fields, charts, images, and free elements", () => {
+    const deck = createDemoDeck("zh-CN");
+    const slide = {
+      ...deck.slides[2], // chart slide
+      elements: [
+        {
+          id: "el-badge-1",
+          kind: "shape" as const,
+          shapeType: "rounded" as const,
+          x: 9.0,
+          y: 0.6,
+          w: 2.5,
+          h: 0.6,
+          text: "重点标注",
+        },
+      ],
+    };
+    const dims = getSlideDimensions("16:9");
+    const { boxes } = computeSlideLayout(slide, BUILT_IN_THEMES[0], "presenting", 3, "16:9");
+
+    // Circle around top-left title region
+    const titleHit = hitTestLassoSelection({
+      points: [
+        { x: 0.08, y: 0.08 },
+        { x: 0.55, y: 0.14 },
+        { x: 0.12, y: 0.18 },
+      ],
+      boxes,
+      elements: slide.elements,
+      dims,
+      locale: "zh-CN",
+    });
+    expect(titleHit.targets.some((t) => t.field === "title")).toBe(true);
+
+    // Circle around the custom free shape in top-right
+    const elHit = hitTestLassoSelection({
+      points: [
+        { x: 0.70, y: 0.09 },
+        { x: 0.82, y: 0.13 },
+      ],
+      boxes,
+      elements: slide.elements,
+      dims,
+      locale: "zh-CN",
+    });
+    expect(elHit.targets.some((t) => t.elementId === "el-badge-1")).toBe(true);
+
+    // Circle around chart area
+    const chartHit = hitTestLassoSelection({
+      points: [
+        { x: 0.12, y: 0.40 },
+        { x: 0.45, y: 0.72 },
+      ],
+      boxes,
+      elements: slide.elements,
+      dims,
+      locale: "zh-CN",
+    });
+    expect(chartHit.targets.some((t) => t.kind === "chart")).toBe(true);
+
+    const formatted = formatLassoInstruction(elHit, "把文字改成 Q4 目标");
+    expect(formatted).toContain("[CIRCLED_REGION]");
+    expect(formatted).toContain('element id="el-badge-1"');
+    expect(formatted).toContain("把文字改成 Q4 目标");
   });
 });

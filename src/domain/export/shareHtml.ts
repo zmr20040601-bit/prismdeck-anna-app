@@ -4,7 +4,7 @@ import {
   type ChartBox,
   type LayoutBox,
 } from "../layout/engine";
-import type { Deck, ThemeConfig } from "../schema/deck";
+import { getFontSpec, type Deck, type SlideElement, type ThemeConfig } from "../schema/deck";
 
 function escapeHtml(str: string): string {
   return str
@@ -206,6 +206,33 @@ function renderBoxHtml(
   return "";
 }
 
+function renderFreeElementHtml(
+  el: SlideElement,
+  theme: ThemeConfig,
+  slideW: number,
+  slideH: number,
+): string {
+  const pct = (n: number, base: number) => `${((n / base) * 100).toFixed(4)}%`;
+  const pos = `position:absolute;left:${pct(el.x, slideW)};top:${pct(el.y, slideH)};width:${pct(el.w, slideW)};height:${pct(el.h, slideH)};box-sizing:border-box;`;
+  const cqw = (((el.fontSizePt ?? 16) / 72 / slideW) * 100).toFixed(3);
+  if (el.kind === "text") {
+    const bg = el.fill ? `background:${el.fill};padding:0.4em 0.6em;border-radius:8px;` : "";
+    return `<div style="${pos}${bg}color:${el.color ?? theme.ink};font-size:${cqw}cqw;font-weight:${el.bold ? 700 : 400};text-align:${el.align ?? "left"};line-height:1.35;white-space:pre-wrap;overflow:hidden;">${escapeHtml(el.text ?? "")}</div>`;
+  }
+  if (el.kind === "shape") {
+    const rad = el.shapeType === "ellipse" ? "9999px" : el.shapeType === "rounded" ? "12px" : "2px";
+    const border = el.stroke ? `border:1px solid ${el.stroke};` : "";
+    return `<div style="${pos}background:${el.fill ?? theme.accent};${border}border-radius:${rad};color:${el.color ?? theme.accentInk};font-size:${cqw}cqw;font-weight:${el.bold ? 700 : 500};display:flex;align-items:center;justify-content:center;text-align:center;padding:0.4em;">${escapeHtml(el.text ?? "")}</div>`;
+  }
+  if (el.kind === "image" && el.image?.url) {
+    return `<div style="${pos}border-radius:10px;overflow:hidden;"><img src="${escapeHtml(el.image.url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;"/></div>`;
+  }
+  if (el.kind === "video") {
+    return `<div style="${pos}border-radius:10px;border:1px solid ${theme.border};background:${theme.surface};color:${theme.ink};display:flex;align-items:center;justify-content:center;font-size:1.2cqw;padding:0.5em;">▶ ${escapeHtml(el.videoLabel || "Video")}</div>`;
+  }
+  return "";
+}
+
 export function buildShareHtml(
   deck: Deck,
   theme: ThemeConfig,
@@ -216,9 +243,13 @@ export function buildShareHtml(
   const slidesHtml = deck.slides
     .map((slide, idx) => {
       const { boxes } = computeSlideLayout(slide, theme, deck.density, idx + 1, ratio);
-      const inner = boxes
-        .map((b) => renderBoxHtml(b, resolvedImages, slide.id, dims.w, dims.h))
-        .join("");
+      const inner =
+        boxes
+          .map((b) => renderBoxHtml(b, resolvedImages, slide.id, dims.w, dims.h))
+          .join("") +
+        (slide.elements ?? [])
+          .map((el) => renderFreeElementHtml(el, theme, dims.w, dims.h))
+          .join("");
       const citations = slide.citationIds
         .map((cid) => deck.sources.find((s) => s.id === cid))
         .filter((s): s is NonNullable<typeof s> => Boolean(s));
@@ -231,7 +262,7 @@ export function buildShareHtml(
         .filter(Boolean)
         .join("\n");
 
-      return `<section class="pd-slide" data-index="${idx}" data-notes="${escapeHtml(notesBlock)}"><div class="pd-frame" style="background:${theme.bg};">${inner}</div></section>`;
+      return `<section class="pd-slide" data-index="${idx}" data-notes="${escapeHtml(notesBlock)}"><div class="pd-frame" style="background:${theme.bg};font-family:${escapeHtml(getFontSpec(deck.fontPreset).cssFamily)};">${inner}</div></section>`;
     })
     .join("\n");
 

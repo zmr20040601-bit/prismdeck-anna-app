@@ -246,6 +246,102 @@ export async function exportDeckToPptxBytes(
       }
     }
 
+    // Export user-inserted free elements (text boxes, shapes, floating images, video placeholders) 1:1
+    for (const el of slideAst.elements ?? []) {
+      if (el.kind === "text") {
+        pptSlide.addText(el.text ?? "", {
+          x: el.x,
+          y: el.y,
+          w: el.w,
+          h: el.h,
+          fontSize: el.fontSizePt ?? 16,
+          bold: Boolean(el.bold),
+          color: hexNoHash(el.color ?? theme.ink),
+          fontFace: deckFontFace,
+          align: el.align ?? "left",
+          valign: "top",
+          fill: el.fill ? { color: hexNoHash(el.fill) } : undefined,
+          margin: 4,
+          wrap: true,
+        });
+      } else if (el.kind === "shape") {
+        const shapeName =
+          el.shapeType === "ellipse"
+            ? pptx.ShapeType.ellipse
+            : el.shapeType === "rounded"
+              ? pptx.ShapeType.roundRect
+              : pptx.ShapeType.rect;
+        pptSlide.addShape(shapeName, {
+          x: el.x,
+          y: el.y,
+          w: el.w,
+          h: el.h,
+          fill: { color: hexNoHash(el.fill ?? theme.accent) },
+          line: el.stroke ? { color: hexNoHash(el.stroke), pt: 1 } : undefined,
+          rectRadius: el.shapeType === "rounded" ? 0.14 : undefined,
+        });
+        if (el.text?.trim()) {
+          pptSlide.addText(el.text, {
+            x: el.x,
+            y: el.y,
+            w: el.w,
+            h: el.h,
+            fontSize: el.fontSizePt ?? 14,
+            bold: Boolean(el.bold),
+            color: hexNoHash(el.color ?? theme.accentInk),
+            fontFace: deckFontFace,
+            align: el.align ?? "center",
+            valign: "middle",
+            wrap: true,
+          });
+        }
+      } else if (el.kind === "image" && el.image) {
+        try {
+          const resolved = await imageResolver(el.image, idx);
+          if (resolved) {
+            pptSlide.addImage({
+              data: resolved.dataUri,
+              x: el.x,
+              y: el.y,
+              w: el.w,
+              h: el.h,
+              sizing: { type: "cover", w: el.w, h: el.h },
+            });
+          }
+        } catch {
+          if (el.image.url) {
+            corsBlockedSlides.push({ slideIndex: idx, url: el.image.url });
+          }
+        }
+      } else if (el.kind === "video") {
+        pptSlide.addShape(pptx.ShapeType.roundRect, {
+          x: el.x,
+          y: el.y,
+          w: el.w,
+          h: el.h,
+          fill: { color: hexNoHash(theme.surface) },
+          line: { color: hexNoHash(theme.border), pt: 1 },
+          rectRadius: 0.12,
+        });
+        pptSlide.addText(
+          `▶ ${el.videoLabel || "Video"}${el.videoUrl ? `\n${el.videoUrl}` : ""}`,
+          {
+            x: el.x + 0.15,
+            y: el.y + 0.15,
+            w: Math.max(0.5, el.w - 0.3),
+            h: Math.max(0.4, el.h - 0.3),
+            fontSize: 12,
+            color: hexNoHash(theme.ink),
+            fontFace: deckFontFace,
+            align: "center",
+            valign: "middle",
+            hyperlink: el.videoUrl?.startsWith("http") ? { url: el.videoUrl } : undefined,
+            wrap: true,
+          },
+        );
+      }
+    }
+
     // Speaker notes + source provenance
     const citations = slideAst.citationIds
       .map((cid) => deck.sources.find((s) => s.id === cid))

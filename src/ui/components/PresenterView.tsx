@@ -24,6 +24,7 @@ interface PresenterViewProps {
   theme: ThemeConfig;
   initialIndex: number;
   imagePreviewUrls: Record<string, string>;
+  elementImageUrls?: Record<string, string>;
   onSpeakNotes?: (text: string) => Promise<string>;
   onClose: () => void;
 }
@@ -34,6 +35,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
   theme,
   initialIndex,
   imagePreviewUrls,
+  elementImageUrls = {},
   onSpeakNotes,
   onClose,
 }) => {
@@ -270,6 +272,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
               slideNumber={index + 1}
               sources={deck.sources}
               imageUrl={imagePreviewUrls[slide.id]}
+              elementImageUrls={elementImageUrls}
               interactive={false}
             />
           </div>

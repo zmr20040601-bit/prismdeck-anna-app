@@ -103,4 +103,56 @@ describe("1:1 native-chart PPTX exporter & connect-src-none share HTML publisher
     ]);
     expect(uploadedPaths.some((p) => p.endsWith("/index.html"))).toBe(true);
   });
+
+  it("exports free SlideElements (text box, shape, video frame) cleanly to both .pptx and share HTML", async () => {
+    const deck = createDemoDeck("zh-CN");
+    deck.fontPreset = "serif";
+    deck.slides[0].elements = [
+      {
+        id: "el-txt",
+        kind: "text",
+        x: 2,
+        y: 2,
+        w: 4,
+        h: 1,
+        text: "自定义浮动文本框",
+        fontSizePt: 20,
+        bold: true,
+      },
+      {
+        id: "el-shp",
+        kind: "shape",
+        shapeType: "rounded",
+        x: 7,
+        y: 1.5,
+        w: 2.6,
+        h: 0.7,
+        text: "核心徽章标签",
+        fill: "#C84B31",
+        color: "#FFFFFF",
+      },
+      {
+        id: "el-vid",
+        kind: "video",
+        x: 7,
+        y: 3.0,
+        w: 4.5,
+        h: 2.5,
+        videoUrl: "https://example.com/demo.mp4",
+        videoLabel: "产品演示视频",
+      },
+    ];
+
+    const pptxRes = await exportDeckToPptxBytes(deck, theme, async () => null);
+    const zip = await JSZip.loadAsync(pptxRes.bytes);
+    const slide1Xml = await zip.file("ppt/slides/slide1.xml")?.async("string");
+    expect(slide1Xml).toContain("自定义浮动文本框");
+    expect(slide1Xml).toContain("核心徽章标签");
+    expect(slide1Xml).toContain("产品演示视频");
+
+    const html = buildShareHtml(deck, theme, {});
+    expect(html).toContain("自定义浮动文本框");
+    expect(html).toContain("核心徽章标签");
+    expect(html).toContain("产品演示视频");
+  });
 });

@@ -25,6 +25,29 @@ export type DensityMode = "big-bold" | "presenting" | "reading";
 
 export type AspectRatio = "16:9" | "9:16";
 
+export type SlideTransition = "none" | "fade" | "slide" | "zoom" | "lift";
+
+export interface SlideElement {
+  id: string;
+  kind: "text" | "shape" | "image" | "video";
+  /** Coordinates in slide inches (13.333x7.5 for 16:9, 7.5x13.333 for 9:16) */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  color?: string;
+  fill?: string;
+  stroke?: string;
+  shapeType?: "rect" | "rounded" | "ellipse";
+  align?: "left" | "center" | "right";
+  image?: SlideImageRef;
+  videoUrl?: string;
+  videoLabel?: string;
+}
+
 export type FontPreset = "sans" | "serif" | "geometric" | "mono";
 
 export function getFontSpec(preset: FontPreset = "sans"): {
@@ -140,6 +163,8 @@ export interface SlideAST {
   chart?: ChartSpec;
   table?: TableSpec;
   image?: SlideImageRef;
+  elements?: SlideElement[];
+  transition?: SlideTransition;
   takeaway?: string;
   speakerNotes: string;
   citationIds: string[];
@@ -413,6 +438,15 @@ export function normalizeSlide(raw: Partial<SlideAST>, fallbackIndex = 0): Slide
             attribution: raw.image.attribution ? String(raw.image.attribution) : undefined,
           }
         : undefined,
+    elements: Array.isArray(raw.elements) ? raw.elements : undefined,
+    transition:
+      raw.transition === "fade" ||
+      raw.transition === "slide" ||
+      raw.transition === "zoom" ||
+      raw.transition === "lift" ||
+      raw.transition === "none"
+        ? raw.transition
+        : undefined,
     takeaway: typeof raw.takeaway === "string" ? raw.takeaway.trim() : undefined,
     speakerNotes: typeof raw.speakerNotes === "string" ? raw.speakerNotes.trim() : "",
     citationIds: Array.isArray(raw.citationIds)
@@ -440,6 +474,10 @@ export function validateDeck(input: unknown): Deck {
     language: d.language ?? "auto",
     density: d.density ?? "presenting",
     aspectRatio: d.aspectRatio === "9:16" ? "9:16" : "16:9",
+    fontPreset:
+      d.fontPreset === "serif" || d.fontPreset === "geometric" || d.fontPreset === "mono"
+        ? d.fontPreset
+        : "sans",
     themeId: typeof d.themeId === "string" && d.themeId ? d.themeId : "swiss-editorial",
     customTheme: d.customTheme,
     slides: d.slides.map((s, i) => normalizeSlide(s, i)),

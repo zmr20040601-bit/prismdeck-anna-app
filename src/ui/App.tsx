@@ -9,17 +9,16 @@ import {
   buildBatchRevisionPrompt,
   buildContinuePrompt,
   buildDeckStreamPrompt,
+  buildFreeformAgentPrompt,
   buildOutlinePrompt,
   buildQaCoachPrompt,
-  buildSingleSlideRefinePrompt,
   createSlideStreamParser,
-  getQuickRefineInstruction,
   parseBatchRevisionResponse,
+  parseFreeformAgentResponse,
   parseOutlineResponse,
   parseQaCoachResponse,
-  type QuickRefineAction,
 } from "../domain/prompts/prompts";
-import type { CoachPersona, QaDefenseItem } from "../domain/analysis/storyAnalysis";
+import type { QaDefenseItem } from "../domain/analysis/storyAnalysis";
 import {
   createBlankDeck,
   createId,
@@ -30,7 +29,7 @@ import {
   type SlideAST,
   type SlideImageRef,
 } from "../domain/schema/deck";
-import { getThemeById } from "../domain/theme/themes";
+import { buildBrandTheme, getThemeById } from "../domain/theme/themes";
 import { connectHost } from "../adapters/annaHostAdapter";
 import {
   saveAndDownloadPptx,
@@ -88,6 +87,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   } | null>(null);
   const [pendingDiffs, setPendingDiffs] = useState<SlideDiff[] | null>(null);
   const [showImagePicker, setShowImagePicker] = useState(false);
+  const [imagePickerMode, setImagePickerMode] = useState<"layout" | "element">("layout");
+  const [elementImageUrls, setElementImageUrls] = useState<Record<string, string>>({});
   const [showPresenter, setShowPresenter] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -203,12 +204,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   );
 
   const handleGenerateQaCoach = useCallback(
-    async (persona: CoachPersona): Promise<QaDefenseItem[]> => {
+    async (audience: string): Promise<QaDefenseItem[]> => {
       if (!host || !store.deck) return [];
       setIsGenerating(true);
       setErrorMessage(null);
       try {
-        const { systemPrompt, userPrompt } = buildQaCoachPrompt(store.deck, persona, locale);
+        const { systemPrompt, userPrompt } = buildQaCoachPrompt(store.deck, audience, locale);
         const res = await host.llmComplete({
           systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
@@ -216,7 +217,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           temperature: 0.45,
         });
         store.recordCu({
-          action: `Q&A Coach (${persona})`,
+          action: "Q&A Coach",
           model: res.model,
           inputTokens: res.inputTokens,
           outputTokens: res.outputTokens,
@@ -469,92 +470,99 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     }
   };
 
-  const handleCustomSlideEdit = async (
-    instruction: string,
-    targetScope: "all" | "title" | "body" | "image",
-  ) => {
-    if (!host || !store.deck || !instruction.trim()) return;
-    const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, store.deck.slides.length - 1));
-    const activeSlide = store.deck.slides[clampedIdx];
-    if (!activeSlide) return;
-
-    const scopePrefix: Record<"all" | "title" | "body" | "image", string> = {
-      all: "",
-      title: "Focus specifically on the slide title / subtitle / eyebrow while keeping other blocks stable: ",
-      body: "Focus specifically on the main body content (bullets, metrics, table, chart, timeline, or callout) while keeping the title intact unless requested: ",
-      image: "Focus on updating layout/caption/text around the visual/image area: ",
-    };
-
+  const handleFreeformAiCommand = async (instruction: string): Promise<string> => {
+    if (!host || !store.deck || !instruction.trim()) return "";
+    const deckSnap = store.deck;
+    const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, deckSnap.slides.length - 1));
     setIsGenerating(true);
     setErrorMessage(null);
     try {
-      const { systemPrompt, userPrompt } = buildSingleSlideRefinePrompt(
-        store.deck,
-        activeSlide,
-        `${scopePrefix[targetScope]}${instruction.trim()}`,
+      const { systemPrompt, userPrompt } = buildFreeformAgentPrompt(
+        deckSnap,
+        clampedIdx,
+        instruction,
+        locale,
       );
       const res = await host.llmComplete({
         systemPrompt,
         messages: [{ role: "user", content: userPrompt }],
-        maxTokens: 2048,
+        maxTokens: 4096,
         temperature: 0.35,
       });
       store.recordCu({
-        action: `Edit Slide ${clampedIdx + 1}`,
+        action: `AI Agent (Slide ${clampedIdx + 1})`,
         model: res.model,
         inputTokens: res.inputTokens,
         outputTokens: res.outputTokens,
         cu: res.quotaConsumed,
       });
-      const revised = parseBatchRevisionResponse(res.text, store.deck.slides, activeSlide.id);
-      const diffs = computeSlideDiffs(store.deck.slides, revised);
-      if (diffs.length > 0) {
-        setPendingDiffs(diffs);
-      } else {
-        setErrorMessage(locale === "en" ? "No slide changes returned." : "模型未返回可应用改动。");
-      }
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsGenerating(false);
-    }
-  };
+      const ops = parseFreeformAgentResponse(res.text, deckSnap, clampedIdx);
 
-  const handleQuickRefine = async (action: QuickRefineAction) => {
-    if (!host || !store.deck) return;
-    const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, store.deck.slides.length - 1));
-    const activeSlide = store.deck.slides[clampedIdx];
-    if (!activeSlide) return;
-    setIsGenerating(true);
-    setErrorMessage(null);
-    try {
-      const { systemPrompt, userPrompt } = buildSingleSlideRefinePrompt(
-        store.deck,
-        activeSlide,
-        getQuickRefineInstruction(action, activeSlide.layout),
+      const applySingleSlideInline = ops.updatedSlides.length === 1;
+      const hasImmediateMutation = Boolean(
+        ops.deckPatch ||
+          ops.addedSlides.length > 0 ||
+          ops.deletedSlideIds.length > 0 ||
+          applySingleSlideInline,
       );
-      const res = await host.llmComplete({
-        systemPrompt,
-        messages: [{ role: "user", content: userPrompt }],
-        maxTokens: 2048,
-        temperature: 0.35,
-      });
-      store.recordCu({
-        action: `Quick Refine (${action})`,
-        model: res.model,
-        inputTokens: res.inputTokens,
-        outputTokens: res.outputTokens,
-        cu: res.quotaConsumed,
-      });
-      const revised = parseBatchRevisionResponse(res.text, store.deck.slides, activeSlide.id);
-      const diffs = computeSlideDiffs(store.deck.slides, revised);
-      if (diffs.length > 0) {
-        setPendingDiffs(diffs);
-      } else {
-        setErrorMessage(locale === "en" ? "No slide changes returned." : "模型未返回可应用改动。");
+
+      if (hasImmediateMutation) {
+        store.mutateDeck((prev) => {
+          let nextSlides = [...prev.slides];
+          if (applySingleSlideInline) {
+            const updated = ops.updatedSlides[0];
+            nextSlides = nextSlides.map((s) => (s.id === updated.id ? updated : s));
+          }
+          if (ops.deletedSlideIds.length > 0 && nextSlides.length - ops.deletedSlideIds.length >= 1) {
+            const delSet = new Set(ops.deletedSlideIds);
+            nextSlides = nextSlides.filter((s) => !delSet.has(s.id));
+          }
+          if (ops.addedSlides.length > 0) {
+            for (const add of [...ops.addedSlides].sort((a, b) => b.afterIndex - a.afterIndex)) {
+              const pos = Math.max(0, Math.min(nextSlides.length, add.afterIndex + 1));
+              nextSlides.splice(pos, 0, add.slide);
+            }
+          }
+          if (ops.deckPatch?.allTransitions) {
+            nextSlides = nextSlides.map((s) => ({
+              ...s,
+              transition: ops.deckPatch!.allTransitions,
+            }));
+          }
+          let nextThemeId = ops.deckPatch?.themeId || prev.themeId;
+          let nextCustomTheme = prev.customTheme;
+          if (ops.deckPatch?.customBrandHex) {
+            nextCustomTheme = buildBrandTheme(ops.deckPatch.customBrandHex, "AI Custom");
+            nextThemeId = nextCustomTheme.id;
+          }
+          return {
+            ...prev,
+            title: ops.deckPatch?.title ?? prev.title,
+            themeId: nextThemeId,
+            customTheme: nextCustomTheme,
+            fontPreset: ops.deckPatch?.fontPreset ?? prev.fontPreset,
+            density: ops.deckPatch?.density ?? prev.density,
+            aspectRatio: ops.deckPatch?.aspectRatio ?? prev.aspectRatio,
+            slides: nextSlides,
+          };
+        });
       }
+
+      if (ops.updatedSlides.length > 1) {
+        const diffs = computeSlideDiffs(deckSnap.slides, ops.updatedSlides);
+        if (diffs.length > 0) {
+          setPendingDiffs(diffs);
+        }
+      }
+
+      return (
+        ops.reply ||
+        (locale === "en" ? "Applied your changes to the deck." : "已按你的要求完成修改（支持 ⌘Z 撤销）。")
+      );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMessage(msg);
+      return msg;
     } finally {
       setIsGenerating(false);
     }
@@ -780,6 +788,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             theme={activeTheme}
             activeSlideIndex={store.activeSlideIndex}
             imagePreviewUrls={store.imagePreviewUrls}
+            elementImageUrls={elementImageUrls}
             ledger={store.ledger}
             totalSessionCu={store.totalSessionCu}
             remainingCu={store.remainingCu}
@@ -810,12 +819,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             onExportPngZip={() => void handleExportPngZip()}
             onExportPdf={() => void handleExportPdf()}
             onImportCorsImages={(blocked) => void handleImportCorsImages(blocked)}
-            onOpenImagePicker={() => setShowImagePicker(true)}
+            onOpenImagePicker={(mode = "layout") => {
+              setImagePickerMode(mode);
+              setShowImagePicker(true);
+            }}
             onRunBatchAnnotations={() => void handleRunBatchAnnotations()}
-            onQuickRefine={(action) => void handleQuickRefine(action)}
-            onCustomSlideEdit={(instruction, scope) =>
-              void handleCustomSlideEdit(instruction, scope)
-            }
+            onFreeformAiCommand={handleFreeformAiCommand}
             onContinueStream={() => void handleContinueRemaining()}
             onSpeakNotes={handleSpeakNotes}
             onGenerateQaCoach={handleGenerateQaCoach}
@@ -851,6 +860,29 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           imageModels={store.imageModels}
           onRecordCu={(action, model, cu) => store.recordCu({ action, model, cu })}
           onSelectImage={(img, previewUrl) => {
+            if (imagePickerMode === "element" && img) {
+              const elId = createId("el");
+              const portrait = activeDeck.aspectRatio === "9:16";
+              if (previewUrl) {
+                setElementImageUrls((prev) => ({ ...prev, [elId]: previewUrl }));
+              }
+              store.updateSlide(activeSlide.id, (prev) => ({
+                ...prev,
+                elements: [
+                  ...(prev.elements ?? []),
+                  {
+                    id: elId,
+                    kind: "image",
+                    x: portrait ? 1.2 : 7.4,
+                    y: portrait ? 5.2 : 2.1,
+                    w: portrait ? 5.0 : 4.6,
+                    h: portrait ? 3.2 : 3.2,
+                    image: img,
+                  },
+                ],
+              }));
+              return;
+            }
             if (img && previewUrl) store.setSlidePreviewUrl(activeSlide.id, img, previewUrl);
             store.updateSlide(activeSlide.id, (prev) => ({ ...prev, image: img }));
           }}
@@ -865,6 +897,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           theme={activeTheme}
           initialIndex={store.activeSlideIndex}
           imagePreviewUrls={store.imagePreviewUrls}
+          elementImageUrls={elementImageUrls}
           onSpeakNotes={handleSpeakNotes}
           onClose={() => setShowPresenter(false)}
         />
