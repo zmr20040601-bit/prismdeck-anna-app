@@ -32,10 +32,22 @@ export function parseRawTextToCitations(
   if (!normalized) return [];
 
   const capped = normalized.slice(0, MAX_TOTAL_CHARS);
-  const blocks = capped
+  const rawBlocks = capped
     .split(/\n{2,}/)
     .map((b) => b.replace(/\s+/g, " ").trim())
     .filter((b) => b.length >= 6);
+
+  // Split oversized single-newline blocks so no chunk exceeds CHUNK_TARGET_CHARS
+  const blocks: string[] = [];
+  for (const b of rawBlocks) {
+    if (b.length <= CHUNK_TARGET_CHARS) {
+      blocks.push(b);
+    } else {
+      for (let pos = 0; pos < b.length; pos += CHUNK_TARGET_CHARS) {
+        blocks.push(b.slice(pos, pos + CHUNK_TARGET_CHARS).trim());
+      }
+    }
+  }
 
   const chunks: string[] = [];
   if (blocks.length <= 12) {
@@ -76,21 +88,35 @@ function parseCsvText(csv: string, fileName: string, startIndex: number): ParseR
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  const truncated = lines.length > 40;
+  const truncated = lines.length > 60;
   const header = lines[0] ?? "";
-  const body = lines.slice(1, 40);
-  const formatted = [header, ...body].join("\n");
-  const citations: CitationItem[] = formatted
-    ? [
-        {
-          id: `S${startIndex}`,
-          sourceType: "document",
-          title: fileName,
-          excerpt: formatted.slice(0, MAX_TOTAL_CHARS),
-        },
-      ]
-    : [];
-  return { fileName, format: "csv", citations, truncated };
+  const body = lines.slice(1, 60);
+  const citations: CitationItem[] = [];
+  let acc = header;
+  let idx = startIndex;
+
+  for (const row of body) {
+    if (acc.length + row.length + 1 > CHUNK_TARGET_CHARS && acc !== header) {
+      citations.push({
+        id: `S${idx++}`,
+        sourceType: "document",
+        title: fileName,
+        excerpt: acc,
+      });
+      acc = `${header}\n${row}`;
+    } else {
+      acc = acc ? `${acc}\n${row}` : row;
+    }
+  }
+  if (acc) {
+    citations.push({
+      id: `S${idx}`,
+      sourceType: "document",
+      title: fileName,
+      excerpt: acc.slice(0, CHUNK_TARGET_CHARS + 120),
+    });
+  }
+  return { fileName, format: "csv", citations: citations.slice(0, 12), truncated };
 }
 
 async function parseDocx(bytes: Uint8Array, fileName: string, startIndex: number): Promise<ParseResult> {

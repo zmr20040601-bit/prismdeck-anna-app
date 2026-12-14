@@ -61,7 +61,11 @@ function slideWordWeight(slide: SlideAST): number {
     slide.takeaway ?? "",
     slide.callout ?? "",
   ].join(" ");
-  return parts.length;
+  let weight = 0;
+  for (const ch of parts) {
+    weight += /[\u4e00-\u9fff\u3000-\u30ff\uff00-\uffef]/.test(ch) ? 1.0 : 0.52;
+  }
+  return Math.round(weight);
 }
 
 export function lintDeck(deck: Deck, theme: ThemeConfig): LintIssue[] {
@@ -149,19 +153,20 @@ function trimItem(text: string, maxChars: number): string {
 export function autoFixSlide(slide: SlideAST, density: DensityMode): SlideAST {
   const maxBullets = density === "big-bold" ? 3 : density === "presenting" ? 5 : 6;
   const maxChars = density === "big-bold" ? 42 : density === "presenting" ? 68 : 96;
+  const maxTitle = 96;
 
   return {
     ...slide,
-    title: trimItem(slide.title, 48),
+    title: slide.title.length > maxTitle ? trimItem(slide.title, maxTitle) : slide.title,
     bullets: slide.bullets?.slice(0, maxBullets).map((b) => trimItem(b, maxChars)),
     leftPoints: slide.leftPoints?.slice(0, Math.min(4, maxBullets)).map((b) => trimItem(b, 56)),
     rightPoints: slide.rightPoints?.slice(0, Math.min(4, maxBullets)).map((b) => trimItem(b, 56)),
     steps: slide.steps?.slice(0, 4).map((s) => ({
       ...s,
-      title: trimItem(s.title, 24),
+      title: trimItem(s.title, 32),
       detail: trimItem(s.detail, 54),
     })),
-    takeaway: slide.takeaway ? trimItem(slide.takeaway, 90) : undefined,
-    callout: slide.callout ? trimItem(slide.callout, 85) : undefined,
+    takeaway: slide.takeaway ? trimItem(slide.takeaway, 110) : undefined,
+    callout: slide.callout ? trimItem(slide.callout, 100) : undefined,
   };
 }

@@ -105,11 +105,16 @@ export async function publishDeckShare(
     paths.push(thumbnailPath);
   }
 
+  const safeTitle = (deck.title.trim() || "PrismDeck Presentation").slice(0, 200);
+  const safeDesc = (
+    deck.subtitle?.trim() || `${deck.slides.length}-slide presentation built with PrismDeck`
+  ).slice(0, 500);
+
   const pub = await host.sharePublish({
     paths,
     entry: entryPath,
-    title: deck.title,
-    description: deck.subtitle || `${deck.slides.length}-slide presentation built with PrismDeck`,
+    title: safeTitle,
+    description: safeDesc,
     thumbnailPath,
     pubId: opts?.pubId,
   });

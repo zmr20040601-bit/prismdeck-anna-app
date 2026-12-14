@@ -72,7 +72,7 @@ function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
       displayName,
       estimatedCu: Number(pricing.cuBySizeQuality?.["1024x768"]?.low ?? 1),
       sizeInput: "size",
-      defaultParams: { size: "1024x768", quality: "low" },
+      defaultParams: { size: "1024x768", params: { quality: "low" } },
     };
   }
   if (modelName.includes("nano-banana")) {
@@ -81,7 +81,7 @@ function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
       displayName,
       estimatedCu: Number(pricing.cuByResolution?.["0.5K"] ?? 12),
       sizeInput: "aspect_ratio",
-      defaultParams: { aspect_ratio: "16:9", resolution: "0.5K" },
+      defaultParams: { aspect_ratio: "16:9", params: { resolution: "0.5K" } },
     };
   }
   return {
@@ -111,10 +111,10 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         }),
       );
       const putUrl: string = initRes.put_url;
-      const headers: Record<string, string> = {
-        ...(initRes.headers ?? {}),
-        "Content-Type": contentType,
-      };
+      const headers = new Headers(initRes.headers ?? {});
+      if (!headers.has("content-type")) {
+        headers.set("content-type", contentType);
+      }
       const putResp = await fetch(putUrl, {
         method: "PUT",
         headers,
@@ -128,7 +128,7 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         await runtime.files.upload_finalize({
           path,
           etag,
-          size: bytes.byteLength,
+          size_bytes: bytes.byteLength,
         }),
       );
       return {
@@ -234,6 +234,7 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
           thinking: false,
         });
         let accumulated = "";
+        let sawComplete = false;
         let finalMeta: LlmResult = {
           text: "",
           model: "anna-llm",
@@ -244,10 +245,23 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         };
         for await (const rawFrame of stream) {
           const frame = rawFrame?.payload ?? rawFrame;
+          if (frame?.event === "error" || frame?.error) {
+            throw normalizeError(frame.error ?? frame);
+          }
           if (frame?.event === "model_token" && typeof frame.text === "string") {
             accumulated += frame.text;
             onToken(frame.text);
           } else if (frame?.event === "complete") {
+            sawComplete = true;
+            const omittedLen = frame._meta?.textOmitted
+              ? Number(frame._meta?.textLength ?? 0)
+              : 0;
+            if (omittedLen > 0 && accumulated.length === 0) {
+              throw new HostApiError(
+                "stream_incomplete",
+                `Stream omitted ${omittedLen} chars with empty accumulated buffer`,
+              );
+            }
             const finalText =
               typeof frame.content?.text === "string" && frame.content.text.length > 0
                 ? frame.content.text
@@ -261,6 +275,12 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
               quotaConsumed: Number(frame._meta?.quotaConsumed ?? 0),
             };
           }
+        }
+        if (!sawComplete) {
+          throw new HostApiError(
+            "stream_incomplete",
+            "LLM stream terminated before emitting a complete frame",
+          );
         }
         if (!finalMeta.text) finalMeta.text = accumulated;
         return finalMeta;
@@ -391,7 +411,7 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
             const mime = resp.headers.get("content-type") || "image/png";
             const ext = mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : "png";
             const bytes = new Uint8Array(await resp.arrayBuffer());
-            const apsPath = `assets/${deckId}/${slideId}.${ext}`;
+            const apsPath = `assets/${deckId}/${slideId}-${Date.now().toString(36)}.${ext}`;
             await uploadFileBytes(apsPath, bytes, mime);
             const signed = unwrapRpc<any>(await runtime.files.download_url({ path: apsPath }));
             return {
@@ -470,13 +490,16 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
     uploadFileBytes,
 
     async downloadFile(path, filename, fallbackBytes) {
-      try {
-        if (typeof runtime.files?.download === "function") {
+      if (path && typeof runtime.files?.download === "function") {
+        try {
           unwrapRpc(await runtime.files.download({ path, filename }));
           return;
+        } catch (err) {
+          const norm = normalizeError(err);
+          if (norm.code !== "not_implemented" && norm.code !== "unknown_method" && norm.code !== "-32601") {
+            throw norm;
+          }
         }
-      } catch {
-        // Fallback for local harness builds where files.download isn't wired
       }
       if (fallbackBytes && typeof document !== "undefined") {
         const blob = new Blob([fallbackBytes as unknown as BlobPart]);

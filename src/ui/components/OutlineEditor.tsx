@@ -8,6 +8,7 @@ interface OutlineEditorProps {
   outline: DeckOutline;
   step1Cu: number;
   isGenerating: boolean;
+  errorMessage?: string | null;
   onChange: (next: DeckOutline) => void;
   onBack: () => void;
   onConfirm: () => void;
@@ -18,6 +19,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   outline,
   step1Cu,
   isGenerating,
+  errorMessage,
   onChange,
   onBack,
   onConfirm,
@@ -203,6 +205,19 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
           </div>
         ))}
       </div>
+
+      {errorMessage && (
+        <div
+          className="rounded-xl border px-4 py-2.5 text-xs"
+          style={{
+            background: "var(--surface-1)",
+            borderColor: "var(--danger)",
+            color: "var(--danger)",
+          }}
+        >
+          {errorMessage}
+        </div>
+      )}
 
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

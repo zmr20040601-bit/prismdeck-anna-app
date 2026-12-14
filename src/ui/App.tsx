@@ -70,7 +70,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   const [isExporting, setIsExporting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [prefillTopic, setPrefillTopic] = useState("");
+  const [prefill, setPrefill] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
   const [handoffBanner, setHandoffBanner] = useState<EntryPayload | null>(null);
   const [truncatedOutline, setTruncatedOutline] = useState<{
     outline: DeckOutline;
@@ -88,11 +88,18 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   const t = getStrings(locale);
 
   useEffect(() => {
+    const extractPayloadText = (p?: EntryPayload | null): string => {
+      if (!p) return "";
+      const raw = p.topic ?? p.notes;
+      return typeof raw === "string" ? raw.trim() : "";
+    };
+
     const wire = (connected: HostPort) => {
       document.documentElement.dataset.theme = connected.theme;
       setLocale(connected.locale);
-      if (connected.initialEntryPayload?.topic) {
-        setPrefillTopic(String(connected.initialEntryPayload.topic));
+      const initText = extractPayloadText(connected.initialEntryPayload);
+      if (initText) {
+        setPrefill((prev) => ({ text: initText, nonce: prev.nonce + 1 }));
       }
       return [
         connected.onThemeChange((th) => {
@@ -100,7 +107,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         }),
         connected.onLocaleChange((loc) => setLocale(loc)),
         connected.onEntryPayload((payload) => {
-          if (payload.topic) setHandoffBanner(payload);
+          if (extractPayloadText(payload)) setHandoffBanner(payload);
         }),
       ];
     };
@@ -199,8 +206,9 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     const deckId = createId("deck");
     const parser = createSlideStreamParser();
     const streamedSlides: SlideAST[] = [];
+    let deckOpened = false;
 
-    const initialDeck: Deck = {
+    const makeDeck = (slides: SlideAST[]): Deck => ({
       id: deckId,
       title: outline.title,
       subtitle: outline.subtitle,
@@ -209,24 +217,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       density: req.density,
       themeId: req.themeId,
       customTheme: req.customTheme,
-      slides: [
-        {
-          id: "slide-1",
-          layout: "cover",
-          title: outline.title,
-          subtitle: outline.subtitle,
-          speakerNotes: "",
-          citationIds: [],
-        },
-      ],
+      slides,
       sources,
       annotations: [],
       createdAt: now,
       updatedAt: now,
-    };
-
-    setPendingOutline(null);
-    store.openDeck(initialDeck, { skipPersist: true });
+    });
 
     try {
       const { systemPrompt, userPrompt } = buildDeckStreamPrompt(outline, sources, {
@@ -246,19 +242,22 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           const fresh = parser.push(token);
           if (fresh.length > 0) {
             streamedSlides.push(...fresh);
-            store.mutateDeck((prev) => ({ ...prev, slides: [...streamedSlides] }), {
-              recordUndo: false,
-            });
+            if (!deckOpened) {
+              deckOpened = true;
+              setPendingOutline(null);
+              store.openDeck(makeDeck([...streamedSlides]), { skipPersist: true });
+            } else {
+              store.setDeckState((prev) =>
+                prev
+                  ? { ...prev, slides: [...streamedSlides], updatedAt: new Date().toISOString() }
+                  : prev,
+              );
+            }
           }
         },
       );
 
       const { slides: finalSlides } = parser.finish();
-      if (finalSlides.length > 0) {
-        store.mutateDeck((prev) => ({ ...prev, slides: finalSlides }), {
-          recordUndo: false,
-        });
-      }
       store.recordCu({
         action: "Step 2: Full Deck",
         model: res.model,
@@ -266,6 +265,16 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         outputTokens: res.outputTokens,
         cu: res.quotaConsumed,
       });
+      if (finalSlides.length === 0) {
+        setErrorMessage(
+          locale === "en"
+            ? "The model returned no valid slides. Your outline was preserved — click Confirm to retry."
+            : "模型未返回有效幻灯片内容，已保留您的大纲，可直接重试或微调大纲。",
+        );
+        return;
+      }
+      setPendingOutline(null);
+      store.openDeck(makeDeck(finalSlides));
       if (res.stopReason === "maxTokens" && finalSlides.length < outline.slides.length) {
         setTruncatedOutline({ outline, sources });
       }
@@ -280,14 +289,20 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     if (!host || !truncatedOutline || !store.deck) return;
     setIsGenerating(true);
     setErrorMessage(null);
-    const completedIndices = store.deck.slides.map((_, i) => i + 1);
+    const baseDeck = store.deck;
+    const completedIndices = baseDeck.slides.map((_, i) => i + 1);
     const parser = createSlideStreamParser();
-    const existing = [...store.deck.slides];
+    const existing = [...baseDeck.slides];
     try {
       const { systemPrompt, userPrompt } = buildContinuePrompt(
         truncatedOutline.outline,
         completedIndices,
         truncatedOutline.sources,
+        {
+          density: baseDeck.density,
+          language: baseDeck.language,
+          scenario: baseDeck.scenario,
+        },
       );
       const res = await host.llmStream(
         {
@@ -299,17 +314,15 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           const fresh = parser.push(tok);
           if (fresh.length > 0) {
             existing.push(...fresh);
-            store.mutateDeck((prev) => ({ ...prev, slides: [...existing] }), {
-              recordUndo: false,
-            });
+            store.setDeckState((prev) =>
+              prev ? { ...prev, slides: [...existing], updatedAt: new Date().toISOString() } : prev,
+            );
           }
         },
       );
       const { slides: extra } = parser.finish();
-      store.mutateDeck(
-        (prev) => ({ ...prev, slides: [...prev.slides.slice(0, completedIndices.length), ...extra] }),
-        { recordUndo: false },
-      );
+      const merged = [...baseDeck.slides, ...extra];
+      store.mutateDeck((prev) => ({ ...prev, slides: merged }), { recordUndo: false });
       store.recordCu({
         action: "Continue Slides",
         model: res.model,
@@ -317,7 +330,9 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         outputTokens: res.outputTokens,
         cu: res.quotaConsumed,
       });
-      setTruncatedOutline(null);
+      if (res.stopReason !== "maxTokens" || merged.length >= truncatedOutline.outline.slides.length) {
+        setTruncatedOutline(null);
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -363,7 +378,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
 
   const handleQuickRefine = async (action: QuickRefineAction) => {
     if (!host || !store.deck) return;
-    const activeSlide = store.deck.slides[store.activeSlideIndex] ?? store.deck.slides[0];
+    const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, store.deck.slides.length - 1));
+    const activeSlide = store.deck.slides[clampedIdx];
     if (!activeSlide) return;
     setIsGenerating(true);
     setErrorMessage(null);
@@ -386,9 +402,13 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         outputTokens: res.outputTokens,
         cu: res.quotaConsumed,
       });
-      const revised = parseBatchRevisionResponse(res.text, store.deck.slides);
+      const revised = parseBatchRevisionResponse(res.text, store.deck.slides, activeSlide.id);
       const diffs = computeSlideDiffs(store.deck.slides, revised);
-      if (diffs.length > 0) setPendingDiffs(diffs);
+      if (diffs.length > 0) {
+        setPendingDiffs(diffs);
+      } else {
+        setErrorMessage(locale === "en" ? "No slide changes returned." : "模型未返回可应用改动。");
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -462,6 +482,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   const handleImportCorsImages = async (blocked: CorsBlockedSlide[]) => {
     if (!host || !store.deck) return;
     setErrorMessage(null);
+    setShareError(null);
+    const failed: CorsBlockedSlide[] = [];
     for (const item of blocked) {
       const slide = store.deck.slides[item.slideIndex];
       if (!slide) continue;
@@ -475,35 +497,45 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         store.setSlidePreviewUrl(slide.id, fetched.image, fetched.previewUrl);
         store.updateSlide(slide.id, (prev) => ({ ...prev, image: fetched.image }));
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : String(err));
+        failed.push(item);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (showShareModal) setShareError(msg);
+        else setErrorMessage(msg);
       }
     }
-    setExportCorsBlocked([]);
-    setShareCorsBlocked([]);
+    setExportCorsBlocked(failed);
+    setShareCorsBlocked(failed);
   };
 
   const activeDeck = store.deck;
   const activeTheme = activeDeck
     ? getThemeById(activeDeck.themeId, activeDeck.customTheme)
     : getThemeById("swiss-editorial");
-  const activeSlide = activeDeck?.slides[store.activeSlideIndex] ?? activeDeck?.slides[0];
+  const clampedActiveIdx = activeDeck
+    ? Math.min(store.activeSlideIndex, Math.max(0, activeDeck.slides.length - 1))
+    : 0;
+  const activeSlide = activeDeck?.slides[clampedActiveIdx];
+  const handoffText =
+    typeof (handoffBanner?.topic ?? handoffBanner?.notes) === "string"
+      ? String(handoffBanner?.topic ?? handoffBanner?.notes).trim()
+      : "";
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Non-destructive host handoff banner */}
-      {handoffBanner?.topic && (
+      {handoffText && (
         <div
           className="flex items-center justify-between gap-3 border-b px-4 py-2 text-xs"
           style={{ background: "var(--brand-soft)", borderColor: "var(--border-strong)" }}
         >
           <span>
-            {t.handoffBanner} <strong>{String(handoffBanner.topic)}</strong>
+            {t.handoffBanner} <strong>{handoffText}</strong>
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
-                setPrefillTopic(String(handoffBanner.topic ?? ""));
+                setPrefill((prev) => ({ text: handoffText, nonce: prev.nonce + 1 }));
                 setHandoffBanner(null);
                 setPendingOutline(null);
                 store.setDeckState(null);
@@ -529,7 +561,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         {!activeDeck && !pendingOutline && (
           <CreationHub
             locale={locale}
-            initialTopic={prefillTopic}
+            initialTopic={prefill.text}
+            prefillNonce={prefill.nonce}
             recentDecks={store.recentDecks}
             remainingCu={store.remainingCu}
             totalSessionCu={store.totalSessionCu}
@@ -548,8 +581,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             outline={pendingOutline.outline}
             step1Cu={pendingOutline.step1Cu}
             isGenerating={isGenerating}
+            errorMessage={errorMessage}
             onChange={(next) => setPendingOutline({ ...pendingOutline, outline: next })}
-            onBack={() => setPendingOutline(null)}
+            onBack={() => {
+              setPendingOutline(null);
+              setErrorMessage(null);
+            }}
             onConfirm={handleConfirmOutline}
           />
         )}

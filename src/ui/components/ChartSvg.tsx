@@ -14,7 +14,13 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
   const cats = chart.categories;
   const series = chart.series;
   const allVals = series.flatMap((s) => s.values);
-  const maxVal = Math.max(1, ...allVals);
+  const minVal = Math.min(0, ...allVals);
+  const maxVal = Math.max(0, ...allVals);
+  const span = Math.max(1, maxVal - minVal);
+  const valToY = (v: number) => padT + plotH - ((v - minVal) / span) * plotH;
+  const zeroY = valToY(0);
+  const labelPx = (s: string) =>
+    Array.from(s).reduce((w, c) => w + (/[\u4e00-\u9fff\u3000-\u30ff]/.test(c) ? 12 : 7.5), 0);
 
   return (
     <svg
@@ -42,7 +48,7 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
         let lx = vbW - 18;
         return [...series].reverse().map((ser, revIdx) => {
           const sIdx = series.length - 1 - revIdx;
-          const estW = ser.name.length * 8.5 + 28;
+          const estW = labelPx(ser.name) + 28;
           lx -= estW;
           const curX = lx;
           return (
@@ -115,8 +121,8 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
       ) : (
         <g>
           {[0, 1, 2, 3, 4].map((g) => {
-            const gy = padT + plotH - (g / 4) * plotH;
-            const gv = Math.round((maxVal * g) / 4);
+            const gv = Math.round(minVal + (span * g) / 4);
+            const gy = valToY(gv);
             return (
               <g key={g}>
                 <line
@@ -133,6 +139,9 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
               </g>
             );
           })}
+          {minVal < 0 && (
+            <line x1={padL} y1={zeroY} x2={padL + plotW} y2={zeroY} stroke={muted} strokeWidth={1.2} />
+          )}
 
           {(() => {
             const catCount = Math.max(1, cats.length);
@@ -145,7 +154,7 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
                   const val = ser.values[cIdx] ?? 0;
                   return {
                     x: padL + cIdx * groupW + groupW / 2,
-                    y: padT + plotH - (val / maxVal) * plotH,
+                    y: valToY(val),
                     val,
                   };
                 });
@@ -188,9 +197,10 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
                 <g key={cIdx}>
                   {series.map((ser, sIdx) => {
                     const val = ser.values[cIdx] ?? 0;
-                    const bh = (Math.max(0, val) / maxVal) * plotH;
+                    const vy = valToY(val);
+                    const by = Math.min(vy, zeroY);
+                    const bh = Math.max(1, Math.abs(vy - zeroY));
                     const bx = startX + sIdx * (barW + barGap);
-                    const by = padT + plotH - bh;
                     return (
                       <g key={sIdx}>
                         <rect
@@ -204,7 +214,7 @@ export const ChartSvg: React.FC<{ box: ChartBox }> = ({ box }) => {
                         {bh > 16 && (
                           <text
                             x={bx + barW / 2}
-                            y={by - 5}
+                            y={val >= 0 ? by - 5 : by + bh + 11}
                             textAnchor="middle"
                             fill={muted}
                             fontSize={10}

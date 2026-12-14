@@ -102,7 +102,7 @@ describe("Anna Host API adapter & APS asset durability", () => {
       slideId: "s1",
       prompt: "minimal geometric prism",
     });
-    expect(okRes.image.apsPath).toBe("assets/d1/s1.png");
+    expect(okRes.image.apsPath).toMatch(/^assets\/d1\/s1-[a-z0-9]+\.png$/);
     expect(okRes.image.source).toBe("ai");
     expect(uploadInit).toHaveBeenCalledTimes(1);
     expect(uploadFinalize).toHaveBeenCalledTimes(1);

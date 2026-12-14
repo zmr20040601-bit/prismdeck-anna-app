@@ -32,7 +32,7 @@ function formatSourcesBlock(sources: CitationItem[]): string {
   if (sources.length === 0) return "None (use verified general knowledge; avoid fabricating precise statistics).";
   return sources
     .slice(0, 14)
-    .map((s) => `[${s.id}] (${s.sourceType}: ${s.title}) ${s.excerpt.slice(0, 420)}`)
+    .map((s) => `[${s.id}] (${s.sourceType}: ${s.title}) ${s.excerpt.slice(0, 720)}`)
     .join("\n");
 }
 
@@ -57,11 +57,26 @@ export function stripMarkdownFences(raw: string): string {
 function extractFirstJsonObject(raw: string): string {
   const cleaned = stripMarkdownFences(raw);
   const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start >= 0 && end > start) {
-    return cleaned.slice(start, end + 1);
+  if (start < 0) return cleaned;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return cleaned.slice(start, i + 1);
+    }
   }
-  return cleaned;
+  return cleaned.slice(start);
 }
 
 export function buildOutlinePrompt(input: OutlinePromptInput): {
@@ -163,6 +178,7 @@ export function buildContinuePrompt(
   outline: DeckOutline,
   completedIndices: number[],
   sources: CitationItem[],
+  opts?: DeckGenOptions,
 ): { systemPrompt: string; userPrompt: string } {
   const doneSet = new Set(completedIndices);
   const remaining = outline.slides.filter((s) => !doneSet.has(s.index));
@@ -170,7 +186,11 @@ export function buildContinuePrompt(
     systemPrompt: [
       "You are continuing a truncated PrismDeck NDJSON slide stream.",
       SLIDE_SCHEMA_GUIDE,
-    ].join("\n"),
+      opts ? densityDirective(opts.density) : "",
+      opts ? langDirective(opts.language) : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
     userPrompt: [
       "[PRISMDECK_CONTINUE_DECK]",
       `Deck Title: ${outline.title}`,
@@ -189,67 +209,93 @@ export function createSlideStreamParser(): {
   let buffer = "";
   const allSlides: SlideAST[] = [];
 
-  const tryParseLine = (rawLine: string): SlideAST | null => {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("```")) return null;
-    const stripped = line.replace(/,\s*$/, "");
-    if (!stripped.startsWith("{") || !stripped.endsWith("}")) return null;
-    try {
-      const obj = JSON.parse(stripped) as Partial<SlideAST>;
-      if (!obj || typeof obj !== "object" || (!obj.title && !obj.layout)) {
-        return null;
+  const acceptParsed = (obj: unknown, emitted: SlideAST[]) => {
+    if (!obj || typeof obj !== "object") return;
+    const rec = obj as Record<string, unknown>;
+    if (Array.isArray(rec.slides)) {
+      for (const item of rec.slides) {
+        if (item && typeof item === "object") {
+          const s = normalizeSlide(item as Partial<SlideAST>, allSlides.length);
+          allSlides.push(s);
+          emitted.push(s);
+        }
       }
-      return normalizeSlide(obj, allSlides.length);
-    } catch {
-      return null;
+      return;
     }
+    if (rec.title || rec.layout) {
+      const s = normalizeSlide(rec as Partial<SlideAST>, allSlides.length);
+      allSlides.push(s);
+      emitted.push(s);
+    }
+  };
+
+  // Brace-depth scanner handles single-line NDJSON, pretty-printed multi-line JSON, and wrapped {"slides":[...]}
+  const drainBalancedObjects = (): SlideAST[] => {
+    const emitted: SlideAST[] = [];
+    let cursor = 0;
+
+    while (cursor < buffer.length) {
+      const start = buffer.indexOf("{", cursor);
+      if (start === -1) {
+        buffer = "";
+        break;
+      }
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      let end = -1;
+
+      for (let i = start; i < buffer.length; i++) {
+        const ch = buffer[i];
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === "\\") escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === "{") depth++;
+        else if (ch === "}") {
+          depth--;
+          if (depth === 0) {
+            end = i;
+            break;
+          }
+        }
+      }
+
+      if (end === -1) {
+        // Incomplete JSON object remains in buffer
+        buffer = buffer.slice(start);
+        break;
+      }
+
+      const candidate = buffer.slice(start, end + 1);
+      try {
+        acceptParsed(JSON.parse(candidate), emitted);
+      } catch {
+        // Ignore malformed balanced block and continue scanning
+      }
+      cursor = end + 1;
+      if (cursor >= buffer.length) {
+        buffer = "";
+      }
+    }
+
+    return emitted;
   };
 
   const push = (chunk: string): SlideAST[] => {
     buffer += chunk;
-    const emitted: SlideAST[] = [];
-    let nl = buffer.indexOf("\n");
-    while (nl !== -1) {
-      const line = buffer.slice(0, nl);
-      buffer = buffer.slice(nl + 1);
-      const slide = tryParseLine(line);
-      if (slide) {
-        allSlides.push(slide);
-        emitted.push(slide);
-      }
-      nl = buffer.indexOf("\n");
-    }
-    return emitted;
+    return drainBalancedObjects();
   };
 
   const finish = (): { slides: SlideAST[]; incompleteTail: string } => {
-    const tail = buffer.trim();
-    if (tail) {
-      const last = tryParseLine(tail);
-      if (last) {
-        allSlides.push(last);
-        buffer = "";
-        return { slides: [...allSlides], incompleteTail: "" };
-      }
-      // Fallback: if model returned a single JSON object {"slides":[...]} instead of NDJSON
-      if (allSlides.length === 0) {
-        try {
-          const parsed = JSON.parse(extractFirstJsonObject(tail)) as {
-            slides?: Partial<SlideAST>[];
-          };
-          if (Array.isArray(parsed.slides)) {
-            parsed.slides.forEach((s, i) => allSlides.push(normalizeSlide(s, i)));
-            buffer = "";
-            return { slides: [...allSlides], incompleteTail: "" };
-          }
-        } catch {
-          // keep tail as incomplete
-        }
-      }
-    }
+    drainBalancedObjects();
+    const tail = buffer.replace(/```[a-zA-Z0-9_-]*/g, "").trim();
     return {
       slides: [...allSlides],
-      incompleteTail: tail.startsWith("```") ? "" : tail,
+      incompleteTail: tail,
     };
   };
 
@@ -312,6 +358,7 @@ export function buildSingleSlideRefinePrompt(
 export function parseBatchRevisionResponse(
   rawText: string,
   originalSlides: SlideAST[],
+  fallbackSlideId?: string,
 ): SlideAST[] {
   const jsonStr = extractFirstJsonObject(rawText);
   const parsed = JSON.parse(jsonStr) as { slides?: Partial<SlideAST>[] } | Partial<SlideAST>;
@@ -323,7 +370,11 @@ export function parseBatchRevisionResponse(
   return list
     .filter((item) => item && typeof item === "object")
     .map((item, idx) => {
-      const normalized = normalizeSlide(item, idx);
+      const withId =
+        (!item.id || !origMap.has(String(item.id))) && list.length === 1 && fallbackSlideId
+          ? { ...item, id: fallbackSlideId }
+          : item;
+      const normalized = normalizeSlide(withId, idx);
       const orig = origMap.get(normalized.id);
       if (orig && !normalized.image && orig.image) {
         normalized.image = orig.image;

@@ -40,6 +40,7 @@ export interface CreationRequest {
 interface CreationHubProps {
   locale: UiLocale;
   initialTopic?: string;
+  prefillNonce?: number;
   recentDecks: DeckMeta[];
   remainingCu: number | null;
   totalSessionCu: number;
@@ -54,6 +55,7 @@ interface CreationHubProps {
 export const CreationHub: React.FC<CreationHubProps> = ({
   locale,
   initialTopic = "",
+  prefillNonce = 0,
   recentDecks,
   remainingCu,
   totalSessionCu,
@@ -80,7 +82,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   React.useEffect(() => {
     if (initialTopic) setTopic(initialTopic);
-  }, [initialTopic]);
+  }, [initialTopic, prefillNonce]);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;

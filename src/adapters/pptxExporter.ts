@@ -97,6 +97,7 @@ export async function exportDeckToPptxBytes(
               fontFace: "Microsoft YaHei",
               align: box.align ?? "left",
               valign,
+              lineSpacingMultiple: box.lineHeight ?? 1.35,
               margin: 2,
               wrap: true,
             },
@@ -113,6 +114,7 @@ export async function exportDeckToPptxBytes(
             fontFace: "Microsoft YaHei",
             align: box.align ?? "left",
             valign,
+            lineSpacingMultiple: box.lineHeight ?? 1.3,
             margin: 2,
             wrap: true,
             charSpacing: box.letterSpacing,
@@ -264,11 +266,20 @@ export async function saveAndDownloadPptx(
     imageResolver,
   );
   const apsPath = `exports/${deck.id}/${Date.now()}.pptx`;
-  await host.uploadFileBytes(
-    apsPath,
-    bytes,
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  );
-  await host.downloadFile(apsPath, filename, bytes);
-  return { path: apsPath, corsBlockedSlides };
+  try {
+    await host.uploadFileBytes(
+      apsPath,
+      bytes,
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
+    await host.downloadFile(apsPath, filename, bytes);
+    return { path: apsPath, corsBlockedSlides };
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "not_implemented" || code === "unknown_method" || code === "-32601") {
+      await host.downloadFile("", filename, bytes);
+      return { path: "", corsBlockedSlides };
+    }
+    throw err;
+  }
 }

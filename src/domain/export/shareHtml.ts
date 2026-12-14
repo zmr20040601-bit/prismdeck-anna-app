@@ -29,7 +29,14 @@ function renderChartSvgHtml(box: ChartBox): string {
   const cats = chart.categories;
   const series = chart.series;
   const allVals = series.flatMap((s) => s.values);
-  const maxVal = Math.max(1, ...allVals);
+  const minVal = Math.min(0, ...allVals);
+  const maxVal = Math.max(0, ...allVals);
+  const span = Math.max(1, maxVal - minVal);
+  const valToY = (v: number) => padT + plotH - ((v - minVal) / span) * plotH;
+  const zeroY = valToY(0);
+
+  const labelPx = (s: string) =>
+    Array.from(s).reduce((w, c) => w + (/[\u4e00-\u9fff\u3000-\u30ff]/.test(c) ? 12 : 7.2), 0);
 
   let body = `<rect x="0" y="0" width="${vbW}" height="${vbH}" rx="12" fill="${surface}" stroke="${border}" stroke-width="1"/>`;
   body += `<text x="20" y="28" fill="${ink}" font-size="15" font-weight="700">${escapeHtml(chart.title)}</text>`;
@@ -38,7 +45,7 @@ function renderChartSvgHtml(box: ChartBox): string {
   let lx = vbW - 18;
   for (let s = series.length - 1; s >= 0; s--) {
     const label = escapeHtml(series[s].name);
-    const estW = label.length * 8 + 26;
+    const estW = labelPx(series[s].name) + 28;
     lx -= estW;
     body += `<rect x="${lx}" y="16" width="10" height="10" rx="2" fill="${palette[s % palette.length]}"/>`;
     body += `<text x="${lx + 15}" y="25" fill="${muted}" font-size="11">${label}</text>`;
@@ -62,12 +69,15 @@ function renderChartSvgHtml(box: ChartBox): string {
       body += `<text x="${padL + plotW * 0.68 + 16}" y="${ly}" fill="${ink}" font-size="12">${escapeHtml(cats[idx] ?? "")}: ${v}${escapeHtml(chart.unit ?? "")}</text>`;
     });
   } else {
-    // Gridlines
+    // Gridlines (supports negative values via zero baseline)
     for (let g = 0; g <= 4; g++) {
-      const gy = padT + plotH - (g / 4) * plotH;
-      const gv = Math.round((maxVal * g) / 4);
-      body += `<line x1="${padL}" y1="${gy}" x2="${padL + plotW}" y2="${gy}" stroke="${border}" stroke-dasharray="3 3"/>`;
-      body += `<text x="${padL - 8}" y="${gy + 4}" text-anchor="end" fill="${muted}" font-size="11">${gv}</text>`;
+      const gv = Math.round(minVal + (span * g) / 4);
+      const gy = valToY(gv);
+      body += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + plotW}" y2="${gy.toFixed(1)}" stroke="${border}" stroke-dasharray="3 3"/>`;
+      body += `<text x="${padL - 8}" y="${(gy + 4).toFixed(1)}" text-anchor="end" fill="${muted}" font-size="11">${gv}</text>`;
+    }
+    if (minVal < 0) {
+      body += `<line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${padL + plotW}" y2="${zeroY.toFixed(1)}" stroke="${muted}" stroke-width="1.2"/>`;
     }
 
     const catCount = Math.max(1, cats.length);
@@ -78,7 +88,7 @@ function renderChartSvgHtml(box: ChartBox): string {
         const pts = cats.map((_, cIdx) => {
           const val = ser.values[cIdx] ?? 0;
           const x = padL + cIdx * groupW + groupW / 2;
-          const y = padT + plotH - (val / maxVal) * plotH;
+          const y = valToY(val);
           return `${x.toFixed(1)},${y.toFixed(1)}`;
         });
         const col = palette[sIdx % palette.length];
@@ -99,9 +109,10 @@ function renderChartSvgHtml(box: ChartBox): string {
         const startX = padL + cIdx * groupW + (groupW - totalBarsW) / 2;
         series.forEach((ser, sIdx) => {
           const val = ser.values[cIdx] ?? 0;
-          const bh = (Math.max(0, val) / maxVal) * plotH;
+          const vy = valToY(val);
+          const by = Math.min(vy, zeroY);
+          const bh = Math.max(1, Math.abs(vy - zeroY));
           const bx = startX + sIdx * (barW + barGap);
-          const by = padT + plotH - bh;
           body += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${palette[sIdx % palette.length]}"/>`;
         });
       });
