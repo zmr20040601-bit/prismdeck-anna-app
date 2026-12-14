@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { createDemoDeck } from "../domain/demo/demoDeck";
+import { createShowcaseDeck, type ShowcaseId } from "../domain/demo/demoDeck";
 import {
   applyAcceptedDiffs,
   computeSlideDiffs,
@@ -18,7 +18,9 @@ import {
   type QuickRefineAction,
 } from "../domain/prompts/prompts";
 import {
+  createBlankDeck,
   createId,
+  type AspectRatio,
   type CitationItem,
   type Deck,
   type DeckOutline,
@@ -32,6 +34,10 @@ import {
   type CorsBlockedSlide,
   type ImageByteResolver,
 } from "../adapters/pptxExporter";
+import {
+  exportDeckToPngZip,
+  exportDeckToPrintPdf,
+} from "../adapters/multiFormatExporter";
 import { publishDeckShare } from "../adapters/sharePublisher";
 import type { EntryPayload, HostPort } from "../ports/hostPort";
 import { getStrings, type UiLocale } from "./i18n/strings";
@@ -60,6 +66,7 @@ async function blobToDataUri(blob: Blob): Promise<string> {
 export const App: React.FC<AppProps> = ({ initialHost }) => {
   const [host, setHost] = useState<HostPort | null>(initialHost ?? null);
   const [locale, setLocale] = useState<UiLocale>(initialHost?.locale ?? "zh-CN");
+  const [uiTheme, setUiTheme] = useState<"light" | "dark">(initialHost?.theme ?? "light");
   const [pendingOutline, setPendingOutline] = useState<{
     outline: DeckOutline;
     req: CreationRequest;
@@ -96,6 +103,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
 
     const wire = (connected: HostPort) => {
       document.documentElement.dataset.theme = connected.theme;
+      setUiTheme(connected.theme);
       setLocale(connected.locale);
       const initText = extractPayloadText(connected.initialEntryPayload);
       if (initText) {
@@ -104,6 +112,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       return [
         connected.onThemeChange((th) => {
           document.documentElement.dataset.theme = th;
+          setUiTheme(th);
         }),
         connected.onLocaleChange((loc) => setLocale(loc)),
         connected.onEntryPayload((payload) => {
@@ -142,12 +151,20 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     };
   }, [host]);
 
-  const handleLoadDemo = () => {
+  const handleLoadDemo = (showcaseId: ShowcaseId = "executive-review") => {
     setErrorMessage(null);
     setPendingOutline(null);
     setTruncatedOutline(null);
     setExportCorsBlocked([]);
-    store.openDeck(createDemoDeck(locale));
+    store.openDeck(createShowcaseDeck(showcaseId, locale));
+  };
+
+  const handleCreateBlank = (aspectRatio: AspectRatio, themeId: string) => {
+    setErrorMessage(null);
+    setPendingOutline(null);
+    setTruncatedOutline(null);
+    setExportCorsBlocked([]);
+    store.openDeck(createBlankDeck(locale, aspectRatio, themeId));
   };
 
   const handleGenerateOutline = async (req: CreationRequest) => {
@@ -215,6 +232,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       scenario: req.scenario,
       language: req.language,
       density: req.density,
+      aspectRatio: req.aspectRatio,
       themeId: req.themeId,
       customTheme: req.customTheme,
       slides,
@@ -435,6 +453,34 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     }
   };
 
+  const handleExportPngZip = async () => {
+    if (!host || !store.deck) return;
+    const theme = getThemeById(store.deck.themeId, store.deck.customTheme);
+    setIsExporting(true);
+    setErrorMessage(null);
+    try {
+      await exportDeckToPngZip(host, store.deck, theme);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!store.deck) return;
+    const theme = getThemeById(store.deck.themeId, store.deck.customTheme);
+    setIsExporting(true);
+    setErrorMessage(null);
+    try {
+      await exportDeckToPrintPdf(store.deck, theme, buildImageByteResolver());
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handlePublishShare = async (republish: boolean) => {
     if (!host || !store.deck) return;
     const theme = getThemeById(store.deck.themeId, store.deck.customTheme);
@@ -562,6 +608,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         {!activeDeck && !pendingOutline && (
           <CreationHub
             locale={locale}
+            uiTheme={uiTheme}
             initialTopic={prefill.text}
             prefillNonce={prefill.nonce}
             recentDecks={store.recentDecks}
@@ -569,7 +616,14 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             totalSessionCu={store.totalSessionCu}
             isGenerating={isGenerating}
             errorMessage={errorMessage}
+            onToggleLocale={() => setLocale((l) => (l === "en" ? "zh-CN" : "en"))}
+            onToggleUiTheme={() => {
+              const next = uiTheme === "dark" ? "light" : "dark";
+              document.documentElement.dataset.theme = next;
+              setUiTheme(next);
+            }}
             onLoadDemo={handleLoadDemo}
+            onCreateBlank={handleCreateBlank}
             onGenerateOutline={handleGenerateOutline}
             onOpenDeck={(id) => void store.openDeckById(id)}
             onDeleteDeck={(id) => void store.deleteDeckById(id)}
@@ -626,6 +680,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
               setShowShareModal(true);
             }}
             onExportPptx={() => void handleExportPptx()}
+            onExportPngZip={() => void handleExportPngZip()}
+            onExportPdf={() => void handleExportPdf()}
             onImportCorsImages={(blocked) => void handleImportCorsImages(blocked)}
             onOpenImagePicker={() => setShowImagePicker(true)}
             onRunBatchAnnotations={() => void handleRunBatchAnnotations()}

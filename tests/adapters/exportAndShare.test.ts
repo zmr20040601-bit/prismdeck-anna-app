@@ -27,6 +27,29 @@ describe("1:1 native-chart PPTX exporter & connect-src-none share HTML publisher
 
     const note1 = await zip.file("ppt/notesSlides/notesSlide1.xml")?.async("string");
     expect(note1).toContain("zero CU");
+
+    // Regression: every bullet item must be its own <a:p> paragraph with <=1 <a:pPr> so WPS/PowerPoint never merge bullets into 1 line
+    const slide7Xml = await zip.file("ppt/slides/slide7.xml")?.async("string");
+    expect(slide7Xml).toBeTruthy();
+    const paragraphs = (slide7Xml ?? "").match(/<a:p>[\s\S]*?<\/a:p>/g) ?? [];
+    for (const p of paragraphs) {
+      expect((p.match(/<a:pPr\b/g) ?? []).length).toBeLessThanOrEqual(1);
+    }
+    const bulletParagraphs = paragraphs.filter((p) => p.includes("<a:buChar"));
+    expect(bulletParagraphs.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("supports 9:16 portrait aspect ratio in both layout engine and .pptx export", async () => {
+    const deck = createDemoDeck("zh-CN");
+    deck.aspectRatio = "9:16";
+    const result = await exportDeckToPptxBytes(deck, theme, async () => null);
+    const zip = await JSZip.loadAsync(result.bytes);
+    const presXml = await zip.file("ppt/presentation.xml")?.async("string");
+    expect(presXml).toBeTruthy();
+    // 9:16 portrait slide width < height (cx < cy)
+    const szMatch = presXml?.match(/<p:sldSz\s+cx="(\d+)"\s+cy="(\d+)"/);
+    expect(szMatch).toBeTruthy();
+    expect(Number(szMatch?.[1])).toBeLessThan(Number(szMatch?.[2]));
   });
 
   it("builds self-contained share HTML with zero external script/link/fetch refs", () => {

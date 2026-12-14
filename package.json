@@ -9,7 +9,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "validate": "npm run build && anna-app validate --strict --manifest ./manifest.json --bundle ./bundle",
-    "anna:dev": "npm run build && anna-app dev --llm mock --mock-llm ./fixtures/mock-llm.jsonl"
+    "anna:dev": "npm run build && anna-app dev --mock-llm ./fixtures/mock-llm.jsonl"
   },
   "dependencies": {
     "jszip": "^3.10.1",

@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from "react";
 import {
-  SLIDE_H,
-  SLIDE_W,
   computeSlideLayout,
+  getSlideDimensions,
   type EditTarget,
   type LayoutBox,
   type TextBox,
 } from "../../domain/layout/engine";
 import type {
+  AspectRatio,
   CitationItem,
   DensityMode,
   SlideAST,
@@ -19,6 +19,7 @@ interface SlideCanvasProps {
   slide: SlideAST;
   theme: ThemeConfig;
   density: DensityMode;
+  aspectRatio?: AspectRatio;
   slideNumber?: number;
   sources?: CitationItem[];
   imageUrl?: string;
@@ -104,6 +105,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   slide,
   theme,
   density,
+  aspectRatio = "16:9",
   slideNumber,
   sources = [],
   imageUrl,
@@ -114,10 +116,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [editingBoxId, setEditingBoxId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
   const [openCitationId, setOpenCitationId] = useState<string | null>(null);
+  const dims = getSlideDimensions(aspectRatio);
 
   const { boxes } = useMemo(
-    () => computeSlideLayout(slide, theme, density, slideNumber),
-    [slide, theme, density, slideNumber],
+    () => computeSlideLayout(slide, theme, density, slideNumber, aspectRatio),
+    [slide, theme, density, slideNumber, aspectRatio],
   );
 
   const slideCitations = useMemo(
@@ -144,10 +147,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const renderBox = (box: LayoutBox) => {
     const style: React.CSSProperties = {
       position: "absolute",
-      left: pct(box.x, SLIDE_W),
-      top: pct(box.y, SLIDE_H),
-      width: pct(box.w, SLIDE_W),
-      height: pct(box.h, SLIDE_H),
+      left: pct(box.x, dims.w),
+      top: pct(box.y, dims.h),
+      width: pct(box.w, dims.w),
+      height: pct(box.h, dims.h),
     };
 
     if (box.kind === "shape") {
@@ -171,7 +174,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     }
 
     if (box.kind === "text") {
-      const cqw = `${((box.fontSizePt / 72 / SLIDE_W) * 100).toFixed(3)}cqw`;
+      const cqw = `${((box.fontSizePt / 72 / dims.w) * 100).toFixed(3)}cqw`;
       const isEditing = editingBoxId === box.id;
       const canEdit = Boolean(interactive && onSlideChange && box.editTarget);
 
@@ -273,7 +276,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     }
 
     if (box.kind === "table") {
-      const cqw = `${((box.fontSizePt / 72 / SLIDE_W) * 100).toFixed(3)}cqw`;
+      const cqw = `${((box.fontSizePt / 72 / dims.w) * 100).toFixed(3)}cqw`;
       return (
         <div
           key={box.id}
@@ -370,9 +373,12 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
   return (
     <div
-      className="relative w-full overflow-hidden rounded-xl shadow-lg"
+      key={interactive ? `${slide.id}-${aspectRatio}` : undefined}
+      className={`relative w-full overflow-hidden rounded-xl shadow-lg ${interactive ? "pd-slide-enter" : ""}`}
       style={{
-        aspectRatio: "16 / 9",
+        aspectRatio: aspectRatio === "9:16" ? "9 / 16" : "16 / 9",
+        maxWidth: aspectRatio === "9:16" && interactive ? "410px" : undefined,
+        margin: aspectRatio === "9:16" && interactive ? "0 auto" : undefined,
         containerType: "inline-size",
         background: theme.bg,
         border: `1px solid ${theme.border}`,

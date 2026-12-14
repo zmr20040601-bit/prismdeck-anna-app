@@ -1,4 +1,5 @@
 import type {
+  AspectRatio,
   ChartSpec,
   DensityMode,
   SlideAST,
@@ -9,6 +10,12 @@ import type {
 
 export const SLIDE_W = 13.333;
 export const SLIDE_H = 7.5;
+
+export function getSlideDimensions(aspectRatio: AspectRatio = "16:9"): { w: number; h: number } {
+  return aspectRatio === "9:16"
+    ? { w: 7.5, h: 13.333 }
+    : { w: SLIDE_W, h: SLIDE_H };
+}
 
 export interface EditTarget {
   field:
@@ -327,12 +334,278 @@ function pushHeaderAndFooter(
   }
 }
 
-export function computeSlideLayout(
+function computePortraitLayout(
   slide: SlideAST,
   theme: ThemeConfig,
   density: DensityMode,
   slideNumber?: number,
 ): { boxes: LayoutBox[]; overflowWarnings: string[] } {
+  const W = 7.5;
+  const H = 13.333;
+  const M = 0.56;
+  const CW = W - M * 2; // 6.38 in
+  const scale = DENSITY_SCALES[density];
+  const boxes: LayoutBox[] = [];
+  const overflowWarnings: string[] = [];
+
+  if (slide.layout === "cover") {
+    boxes.push({ id: "cover-top", kind: "shape", shape: "rect", x: 0, y: 0, w: W, h: 0.28, fill: theme.accent });
+    if (slide.eyebrow) {
+      boxes.push({
+        id: "eyebrow",
+        kind: "text",
+        x: M,
+        y: 0.95,
+        w: CW,
+        h: 0.4,
+        text: slide.eyebrow.toUpperCase(),
+        fontSizePt: 11,
+        fontWeight: "bold",
+        color: theme.accent,
+        letterSpacing: 1.5,
+        editTarget: { field: "eyebrow" },
+      });
+    }
+    const tf = fitTextSize(slide.title, CW, 3.2, Math.min(34, scale.coverTitlePt), 20, 1.2);
+    if (tf.overflows) overflowWarnings.push(`title_overflow:${slide.id}`);
+    boxes.push({
+      id: "title",
+      kind: "text",
+      x: M,
+      y: 1.5,
+      w: CW,
+      h: 3.2,
+      text: slide.title,
+      fontSizePt: tf.fontSizePt,
+      fontWeight: "bold",
+      color: theme.ink,
+      lineHeight: 1.2,
+      editTarget: { field: "title" },
+    });
+    if (slide.subtitle) {
+      boxes.push({
+        id: "subtitle",
+        kind: "text",
+        x: M,
+        y: 4.88,
+        w: CW,
+        h: 1.5,
+        text: slide.subtitle,
+        fontSizePt: scale.subtitlePt + 1,
+        fontWeight: "normal",
+        color: theme.muted,
+        lineHeight: 1.4,
+        editTarget: { field: "subtitle" },
+      });
+    }
+    if (slide.image) {
+      boxes.push({
+        id: "cover-image",
+        kind: "image",
+        x: M,
+        y: 6.8,
+        w: CW,
+        h: 5.4,
+        image: slide.image,
+        placeholderLabel: "Cover Visual",
+        border: theme.border,
+        surface: theme.surface,
+        muted: theme.muted,
+      });
+    } else {
+      boxes.push({
+        id: "cover-panel",
+        kind: "shape",
+        shape: "roundRect",
+        x: M,
+        y: 7.2,
+        w: CW,
+        h: 4.8,
+        fill: theme.surface,
+        stroke: theme.border,
+        strokeWidthPt: 1,
+        radiusIn: 0.16,
+      });
+      boxes.push({
+        id: "cover-motif",
+        kind: "shape",
+        shape: "roundRect",
+        x: M + 0.45,
+        y: 7.8,
+        w: CW - 0.9,
+        h: 3.6,
+        fill: theme.accent,
+        radiusIn: 0.14,
+      });
+    }
+    return { boxes, overflowWarnings };
+  }
+
+  // Portrait Header & Footer
+  boxes.push({ id: "accent-bar", kind: "shape", shape: "rect", x: M, y: 0.48, w: 0.52, h: 0.06, fill: theme.accent });
+  const tf = fitTextSize(slide.title, CW, 1.35, Math.min(25, scale.titlePt), 18, 1.22);
+  if (tf.overflows) overflowWarnings.push(`title_overflow:${slide.id}`);
+  boxes.push({
+    id: "title",
+    kind: "text",
+    x: M,
+    y: 0.64,
+    w: CW,
+    h: 1.35,
+    text: slide.title,
+    fontSizePt: tf.fontSizePt,
+    fontWeight: "bold",
+    color: theme.ink,
+    lineHeight: 1.22,
+    editTarget: { field: "title" },
+  });
+  if (slide.subtitle) {
+    boxes.push({
+      id: "subtitle",
+      kind: "text",
+      x: M,
+      y: 2.04,
+      w: CW,
+      h: 0.55,
+      text: slide.subtitle,
+      fontSizePt: Math.min(13, scale.subtitlePt),
+      fontWeight: "normal",
+      color: theme.muted,
+      editTarget: { field: "subtitle" },
+    });
+  }
+  boxes.push({ id: "header-rule", kind: "shape", shape: "line", x: M, y: 2.68, w: CW, h: 0.015, fill: theme.border });
+
+  const bodyY = 2.94;
+  const bodyH = 9.4;
+
+  if (slide.layout === "metrics") {
+    const items = (slide.metrics ?? []).slice(0, 4);
+    const cols = items.length >= 4 ? 2 : 1;
+    const rows = Math.ceil(Math.max(1, items.length) / cols);
+    const gap = 0.24;
+    const cardW = (CW - gap * (cols - 1)) / cols;
+    const cardH = Math.min(2.6, (bodyH - 1.5 - gap * (rows - 1)) / rows);
+    items.forEach((m, idx) => {
+      const r = Math.floor(idx / cols);
+      const c = idx % cols;
+      const cx = M + c * (cardW + gap);
+      const cy = bodyY + r * (cardH + gap);
+      boxes.push({ id: `metric-card-${idx}`, kind: "shape", shape: "roundRect", x: cx, y: cy, w: cardW, h: cardH, fill: theme.surface, stroke: theme.border, strokeWidthPt: 1, radiusIn: 0.14 });
+      boxes.push({ id: `metric-label-${idx}`, kind: "text", x: cx + 0.24, y: cy + 0.22, w: cardW - 0.48, h: 0.36, text: m.label, fontSizePt: 12.5, fontWeight: "semibold", color: theme.muted, editTarget: { field: "metricLabel", index: idx } });
+      boxes.push({ id: `metric-value-${idx}`, kind: "text", x: cx + 0.24, y: cy + 0.65, w: cardW - 0.48, h: 0.82, text: m.value, fontSizePt: 30, fontWeight: "bold", color: theme.ink, editTarget: { field: "metricValue", index: idx } });
+      if (m.delta) {
+        boxes.push({ id: `metric-delta-${idx}`, kind: "text", x: cx + 0.24, y: cy + 1.5, w: cardW - 0.48, h: 0.36, text: m.delta, fontSizePt: 12, fontWeight: "semibold", color: theme.accent, editTarget: { field: "metricDelta", index: idx } });
+      }
+    });
+    if (slide.takeaway) {
+      boxes.push({ id: "takeaway-card", kind: "shape", shape: "roundRect", x: M, y: 11.1, w: CW, h: 1.2, fill: theme.surface, stroke: theme.accent, strokeWidthPt: 1.2, radiusIn: 0.12 });
+      boxes.push({ id: "takeaway-text", kind: "text", x: M + 0.24, y: 11.2, w: CW - 0.48, h: 1.0, text: slide.takeaway, fontSizePt: 13.5, fontWeight: "semibold", color: theme.ink, valign: "middle", editTarget: { field: "takeaway" } });
+    }
+  } else if (slide.layout === "chart") {
+    const chartSpec: ChartSpec = slide.chart ?? {
+      type: "bar",
+      title: "Data Overview",
+      categories: ["A", "B", "C"],
+      series: [{ name: "Value", values: [30, 50, 75] }],
+    };
+    boxes.push({ id: "chart-main", kind: "chart", x: M, y: bodyY, w: CW, h: 5.2, chart: chartSpec, palette: theme.chartPalette, ink: theme.ink, muted: theme.muted, surface: theme.surface, border: theme.border });
+    const bullets = slide.bullets ?? [];
+    if (bullets.length > 0) {
+      boxes.push({ id: "chart-notes-card", kind: "shape", shape: "roundRect", x: M, y: 8.42, w: CW, h: 3.8, fill: theme.surface, stroke: theme.border, strokeWidthPt: 1, radiusIn: 0.12 });
+      const fit = fitBulletList(bullets, CW - 0.48, 3.3, scale.bodyPt - 1, 11);
+      boxes.push({ id: "chart-bullets", kind: "text", x: M + 0.24, y: 8.66, w: CW - 0.48, h: 3.3, text: bullets.map((b) => `• ${b}`).join("\n"), items: bullets, fontSizePt: fit.fontSizePt, fontWeight: "normal", color: theme.ink, lineHeight: 1.38, editTarget: { field: "bullet", index: 0 } });
+    }
+  } else if (slide.layout === "two-column") {
+    const halfH = 4.5;
+    const cols = [
+      { side: "left", y: bodyY, title: slide.leftTitle || "A", points: slide.leftPoints ?? [], accent: false },
+      { side: "right", y: bodyY + halfH + 0.3, title: slide.rightTitle || "B", points: slide.rightPoints ?? [], accent: true },
+    ] as const;
+    for (const col of cols) {
+      boxes.push({ id: `${col.side}-card`, kind: "shape", shape: "roundRect", x: M, y: col.y, w: CW, h: halfH, fill: theme.surface, stroke: col.accent ? theme.accent : theme.border, strokeWidthPt: col.accent ? 1.5 : 1, radiusIn: 0.12 });
+      boxes.push({ id: `${col.side}-title`, kind: "text", x: M + 0.24, y: col.y + 0.22, w: CW - 0.48, h: 0.45, text: col.title, fontSizePt: 16, fontWeight: "bold", color: col.accent ? theme.accent : theme.ink, editTarget: { field: col.side === "left" ? "leftTitle" : "rightTitle" } });
+      const fit = fitBulletList(col.points, CW - 0.48, halfH - 0.9, scale.bodyPt - 1, 11);
+      boxes.push({ id: `${col.side}-bullets`, kind: "text", x: M + 0.24, y: col.y + 0.74, w: CW - 0.48, h: halfH - 0.9, text: col.points.map((p) => `• ${p}`).join("\n"), items: col.points, fontSizePt: fit.fontSizePt, fontWeight: "normal", color: theme.ink, lineHeight: 1.38, editTarget: { field: col.side === "left" ? "leftPoint" : "rightPoint", index: 0 } });
+    }
+  } else if (slide.layout === "timeline") {
+    const steps = (slide.steps ?? []).slice(0, 5);
+    const gap = 0.22;
+    const cardH = Math.min(2.2, (bodyH - gap * Math.max(0, steps.length - 1)) / Math.max(1, steps.length));
+    steps.forEach((step, idx) => {
+      const sy = bodyY + idx * (cardH + gap);
+      boxes.push({ id: `timeline-card-${idx}`, kind: "shape", shape: "roundRect", x: M, y: sy, w: CW, h: cardH, fill: theme.surface, stroke: theme.border, strokeWidthPt: 1, radiusIn: 0.12 });
+      boxes.push({ id: `timeline-phase-${idx}`, kind: "text", x: M + 0.22, y: sy + 0.16, w: 1.4, h: 0.34, text: step.phase, fontSizePt: 12, fontWeight: "bold", color: theme.accent, editTarget: { field: "stepPhase", index: idx } });
+      boxes.push({ id: `timeline-title-${idx}`, kind: "text", x: M + 1.68, y: sy + 0.14, w: CW - 1.9, h: 0.42, text: step.title, fontSizePt: 15, fontWeight: "bold", color: theme.ink, editTarget: { field: "stepTitle", index: idx } });
+      boxes.push({ id: `timeline-detail-${idx}`, kind: "text", x: M + 0.22, y: sy + 0.62, w: CW - 0.44, h: cardH - 0.74, text: step.detail, fontSizePt: 12.5, fontWeight: "normal", color: theme.muted, lineHeight: 1.35, editTarget: { field: "stepDetail", index: idx } });
+    });
+  } else if (slide.layout === "table") {
+    const tableSpec: TableSpec = slide.table ?? { headers: ["Item", "Details"], rows: [["Row 1", "Value 1"]] };
+    boxes.push({ id: "table-main", kind: "table", x: M, y: bodyY, w: CW, h: 8.2, table: tableSpec, headerBg: theme.ink, headerInk: theme.bg, rowBg: theme.surface, altRowBg: theme.bg, highlightBg: theme.isDark ? "#1E293B" : "#EFF6FF", border: theme.border, ink: theme.ink, fontSizePt: 11.5 });
+  } else if (slide.layout === "image-split") {
+    boxes.push({ id: "split-image", kind: "image", x: M, y: bodyY, w: CW, h: 4.8, image: slide.image, placeholderLabel: "Add Image (Local / Web / AI)", border: theme.border, surface: theme.surface, muted: theme.muted });
+    const bullets = slide.bullets ?? [];
+    boxes.push({ id: "split-text-card", kind: "shape", shape: "roundRect", x: M, y: 8.0, w: CW, h: 4.2, fill: theme.surface, stroke: theme.border, strokeWidthPt: 1, radiusIn: 0.12 });
+    const fit = fitBulletList(bullets, CW - 0.48, 3.7, scale.bodyPt - 1, 11);
+    boxes.push({ id: "split-bullets", kind: "text", x: M + 0.24, y: 8.24, w: CW - 0.48, h: 3.7, text: bullets.map((b) => `• ${b}`).join("\n"), items: bullets, fontSizePt: fit.fontSizePt, fontWeight: "normal", color: theme.ink, lineHeight: 1.38, editTarget: { field: "bullet", index: 0 } });
+  } else {
+    // bullets / section fallback in portrait
+    const bullets = slide.bullets ?? (slide.takeaway ? [slide.takeaway] : []);
+    const listH = slide.callout ? 7.6 : 9.2;
+    boxes.push({ id: "bullets-card", kind: "shape", shape: "roundRect", x: M, y: bodyY, w: CW, h: listH, fill: theme.surface, stroke: theme.border, strokeWidthPt: 1, radiusIn: 0.12 });
+    const fit = fitBulletList(bullets, CW - 0.52, listH - 0.44, scale.bodyPt, 11);
+    if (fit.overflows) overflowWarnings.push(`bullets_overflow:${slide.id}`);
+    boxes.push({ id: "bullets-list", kind: "text", x: M + 0.26, y: bodyY + 0.22, w: CW - 0.52, h: listH - 0.44, text: bullets.map((b) => `• ${b}`).join("\n"), items: bullets, fontSizePt: fit.fontSizePt, fontWeight: "normal", color: theme.ink, lineHeight: 1.4, editTarget: { field: "bullet", index: 0 } });
+    if (slide.callout) {
+      boxes.push({ id: "callout-bg", kind: "shape", shape: "roundRect", x: M, y: 10.85, w: CW, h: 1.25, fill: theme.accent, radiusIn: 0.12 });
+      boxes.push({ id: "callout-text", kind: "text", x: M + 0.24, y: 10.95, w: CW - 0.48, h: 1.05, text: slide.callout, fontSizePt: 13.5, fontWeight: "semibold", color: theme.accentInk, valign: "middle", editTarget: { field: "callout" } });
+    }
+  }
+
+  // Portrait Footer
+  boxes.push({
+    id: "footer-citations",
+    kind: "text",
+    x: M,
+    y: H - 0.56,
+    w: CW - 1.0,
+    h: 0.3,
+    text: slide.citationIds.length > 0 ? `Sources: ${slide.citationIds.map((c) => `[${c}]`).join(" ")}` : "PrismDeck",
+    fontSizePt: 10,
+    fontWeight: "normal",
+    color: theme.muted,
+    valign: "middle",
+  });
+  if (typeof slideNumber === "number") {
+    boxes.push({
+      id: "footer-page",
+      kind: "text",
+      x: W - M - 0.8,
+      y: H - 0.56,
+      w: 0.8,
+      h: 0.3,
+      text: String(slideNumber).padStart(2, "0"),
+      fontSizePt: 10,
+      fontWeight: "semibold",
+      color: theme.muted,
+      align: "right",
+      valign: "middle",
+    });
+  }
+
+  return { boxes, overflowWarnings };
+}
+
+export function computeSlideLayout(
+  slide: SlideAST,
+  theme: ThemeConfig,
+  density: DensityMode,
+  slideNumber?: number,
+  aspectRatio: AspectRatio = "16:9",
+): { boxes: LayoutBox[]; overflowWarnings: string[] } {
+  if (aspectRatio === "9:16") {
+    return computePortraitLayout(slide, theme, density, slideNumber);
+  }
   const scale = DENSITY_SCALES[density];
   const boxes: LayoutBox[] = [];
   const overflowWarnings: string[] = [];

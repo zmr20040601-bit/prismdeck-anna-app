@@ -1,7 +1,6 @@
 import {
-  SLIDE_H,
-  SLIDE_W,
   computeSlideLayout,
+  getSlideDimensions,
   type ChartBox,
   type LayoutBox,
 } from "../layout/engine";
@@ -127,9 +126,15 @@ function renderChartSvgHtml(box: ChartBox): string {
   return `<svg viewBox="0 0 ${vbW} ${vbH}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
 }
 
-function renderBoxHtml(box: LayoutBox, resolvedImages: Record<string, string>, slideId: string): string {
+function renderBoxHtml(
+  box: LayoutBox,
+  resolvedImages: Record<string, string>,
+  slideId: string,
+  slideW: number,
+  slideH: number,
+): string {
   const pct = (n: number, base: number) => `${((n / base) * 100).toFixed(4)}%`;
-  const posStyle = `position:absolute;left:${pct(box.x, SLIDE_W)};top:${pct(box.y, SLIDE_H)};width:${pct(box.w, SLIDE_W)};height:${pct(box.h, SLIDE_H)};box-sizing:border-box;`;
+  const posStyle = `position:absolute;left:${pct(box.x, slideW)};top:${pct(box.y, slideH)};width:${pct(box.w, slideW)};height:${pct(box.h, slideH)};box-sizing:border-box;`;
 
   if (box.kind === "shape") {
     const radius =
@@ -154,7 +159,7 @@ function renderBoxHtml(box: LayoutBox, resolvedImages: Record<string, string>, s
         : box.valign === "bottom"
           ? "flex-end"
           : "flex-start";
-    const cqwSize = ((box.fontSizePt / 72 / SLIDE_W) * 100).toFixed(3);
+    const cqwSize = ((box.fontSizePt / 72 / slideW) * 100).toFixed(3);
     const ls = box.letterSpacing ? `letter-spacing:${box.letterSpacing}px;` : "";
     const inner = box.items
       ? `<ul style="margin:0;padding-left:1.15em;display:flex;flex-direction:column;gap:0.45em;">${box.items.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}</ul>`
@@ -167,7 +172,7 @@ function renderBoxHtml(box: LayoutBox, resolvedImages: Record<string, string>, s
   }
 
   if (box.kind === "table") {
-    const cqwSize = ((box.fontSizePt / 72 / SLIDE_W) * 100).toFixed(3);
+    const cqwSize = ((box.fontSizePt / 72 / slideW) * 100).toFixed(3);
     const headCells = box.table.headers
       .map(
         (h) =>
@@ -206,10 +211,14 @@ export function buildShareHtml(
   theme: ThemeConfig,
   resolvedImages: Record<string, string>,
 ): string {
+  const ratio = deck.aspectRatio ?? "16:9";
+  const dims = getSlideDimensions(ratio);
   const slidesHtml = deck.slides
     .map((slide, idx) => {
-      const { boxes } = computeSlideLayout(slide, theme, deck.density, idx + 1);
-      const inner = boxes.map((b) => renderBoxHtml(b, resolvedImages, slide.id)).join("");
+      const { boxes } = computeSlideLayout(slide, theme, deck.density, idx + 1, ratio);
+      const inner = boxes
+        .map((b) => renderBoxHtml(b, resolvedImages, slide.id, dims.w, dims.h))
+        .join("");
       const citations = slide.citationIds
         .map((cid) => deck.sources.find((s) => s.id === cid))
         .filter((s): s is NonNullable<typeof s> => Boolean(s));
@@ -241,9 +250,9 @@ export function buildShareHtml(
   button{background:#232c3d;color:#eef2f6;border:1px solid #35435c;border-radius:7px;padding:6px 11px;font-size:12px;cursor:pointer}
   button:hover{background:#2f3b52}
   .pd-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:18px}
-  .pd-slide{display:none;width:100%;max-width:1180px}
+  .pd-slide{display:none;width:100%;max-width:${ratio === "9:16" ? "440px" : "1180px"}}
   .pd-slide.active{display:block}
-  .pd-frame{position:relative;width:100%;aspect-ratio:16/9;container-type:inline-size;border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  .pd-frame{position:relative;width:100%;aspect-ratio:${ratio === "9:16" ? "9/16" : "16/9"};container-type:inline-size;border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
   .pd-notes{display:none;max-width:1180px;width:calc(100% - 36px);margin:0 auto 16px;padding:12px 16px;border-radius:10px;background:#161b24;border:1px solid #263042;font-size:13px;line-height:1.55;white-space:pre-wrap;color:#cbd5e1}
   .pd-notes.open{display:block}
   @media (max-width: 720px){

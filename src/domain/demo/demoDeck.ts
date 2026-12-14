@@ -285,3 +285,326 @@ export function createDemoDeck(locale: "zh-CN" | "en"): Deck {
     ],
   };
 }
+
+export type ShowcaseId =
+  | "executive-review"
+  | "startup-pitch"
+  | "product-launch"
+  | "tech-paper"
+  | "data-insights";
+
+export interface ShowcaseMeta {
+  id: ShowcaseId;
+  labelZh: string;
+  labelEn: string;
+  themeId: string;
+}
+
+export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
+  { id: "startup-pitch", labelZh: "创业融资路演", labelEn: "Startup Pitch", themeId: "obsidian-tech" },
+  { id: "executive-review", labelZh: "季度业务复盘", labelEn: "Q3 Business Review", themeId: "swiss-editorial" },
+  { id: "product-launch", labelZh: "新品发布演讲", labelEn: "Product Keynote", themeId: "aurora-studio" },
+  { id: "tech-paper", labelZh: "技术论文分享", labelEn: "Research & Paper", themeId: "academic-paper" },
+  { id: "data-insights", labelZh: "行业数据洞察", labelEn: "Data & Insights", themeId: "midnight-finance" },
+];
+
+export function createShowcaseDeck(id: ShowcaseId, locale: "zh-CN" | "en"): Deck {
+  const now = new Date().toISOString();
+  const isEn = locale === "en";
+
+  if (id === "executive-review") {
+    return createDemoDeck(locale);
+  }
+
+  if (id === "startup-pitch") {
+    return {
+      id: `showcase-pitch-${locale}`,
+      title: isEn ? "NovaGrid AI — Series A Pitch Deck" : "NovaGrid AI · A 轮融资商业路演",
+      subtitle: isEn ? "Autonomous energy dispatch cutting grid curtailment by 41%" : "分布式能源调度引擎：将新能源弃风弃光率降低 41%",
+      scenario: "pitch",
+      language: locale,
+      density: "presenting",
+      aspectRatio: "16:9",
+      themeId: "obsidian-tech",
+      createdAt: now,
+      updatedAt: now,
+      sources: [
+        {
+          id: "S1",
+          sourceType: "document",
+          title: "2026 Pilot Grid Telemetry.csv",
+          excerpt: isEn
+            ? "Across 14 regional microgrids, ARR grew 3.8x YoY to $6.4M with 138% net dollar retention."
+            : "在 14 个省级微电网试点中，ARR 同比增长 3.8 倍至 4,600 万元，净金额留存率达 138%。",
+        },
+      ],
+      annotations: [],
+      slides: [
+        {
+          id: "pitch-1",
+          layout: "cover",
+          eyebrow: isEn ? "SERIES A · $12M TARGET" : "A 轮融资 · 目标 1,200 万美元",
+          title: isEn
+            ? "NovaGrid Turns Volatile Solar & Wind Into Predictable Grid Revenue"
+            : "NovaGrid 用实时调度算法把波动的绿电变成确定性收益",
+          subtitle: isEn
+            ? "Autonomous dispatch software deployed across 14 regional utilities"
+            : "已部署于 14 家区域电网与储能运营商的自主调度引擎",
+          speakerNotes: isEn ? "Open strong with our core value proposition." : "开场 30 秒直接点明我们如何解决新能源弃电痛点。",
+          citationIds: ["S1"],
+        },
+        {
+          id: "pitch-2",
+          layout: "metrics",
+          title: isEn
+            ? "Traction Inflected in 2026: $6.4M ARR With 138% Net Retention"
+            : "2026 商业化拐点已至：ARR 达 4,600 万，净留存 138%",
+          subtitle: isEn ? "Audited Q1–Q3 enterprise utility deployments" : "基于 Q1–Q3 已签约电力客户审计口径",
+          metrics: [
+            { label: isEn ? "Annual Recurring Revenue" : "年度经常性收入", value: isEn ? "$6.4M" : "¥4,600万", delta: "+280% YoY" },
+            { label: isEn ? "Net Dollar Retention" : "客户净留存率", value: "138%", delta: "0% Logo Churn" },
+            { label: isEn ? "Curtailment Reduced" : "弃电率下降", value: "-41%", delta: isEn ? "Payback < 5 mo" : "5 个月回本" },
+          ],
+          takeaway: isEn
+            ? "Every utility that completed a 90-day sandbox expanded to multi-site annual contracts."
+            : "所有完成 90 天沙箱试点的客户均在次季度升级为多站点年度合约。",
+          speakerNotes: "重点强调 138% 净留存与 5 个月回本周期。",
+          citationIds: ["S1"],
+        },
+        {
+          id: "pitch-3",
+          layout: "chart",
+          title: isEn
+            ? "ARR Trajectory Doubles Every 2 Quarters With 79% Software Gross Margin"
+            : "ARR 每两季度翻倍，纯软件毛利率稳定在 79%",
+          subtitle: isEn ? "Quarterly ARR ($M)" : "季度 ARR 增长曲线（百万元）",
+          chart: {
+            type: "line",
+            title: isEn ? "Quarterly ARR ($M)" : "季度 ARR（百万元）",
+            categories: ["25Q2", "25Q3", "25Q4", "26Q1", "26Q2", "26Q3"],
+            series: [{ name: "ARR", values: [1.1, 1.7, 2.5, 3.6, 4.9, 6.4] }],
+            unit: "M",
+          },
+          bullets: isEn
+            ? ["Zero hardware capex: deploys over existing SCADA APIs", "Average expansion adds 2.4x MW capacity within 6 months"]
+            : ["零硬件重资产：直接对接现有 SCADA 协议上线", "老客户 6 个月内平均扩容 2.4 倍装机容量"],
+          speakerNotes: "说明为什么我们是高毛利软件模式而非传统集成商。",
+          citationIds: ["S1"],
+        },
+        {
+          id: "pitch-4",
+          layout: "timeline",
+          title: isEn
+            ? "$12M Series A Funds 18-Month Expansion Across APAC & EU Grids"
+            : "本轮 1,200 万美元资金将用于 18 个月内拓展亚太与欧洲市场",
+          steps: [
+            { phase: "Q1–Q2", title: isEn ? "Grid Connectors" : "协议适配认证", detail: isEn ? "Certify IEC 61850 & EU balancing market adapters" : "完成 IEC 61850 与欧洲调频市场合规认证" },
+            { phase: "Q3–Q4", title: isEn ? "Partner Channel" : "生态渠道放量", detail: isEn ? "Co-sell with 3 Tier-1 battery storage OEMs" : "联合 3 家头部储能厂商打包交付" },
+            { phase: "Year 2", title: isEn ? "$20M ARR Gate" : "冲击 2,000 万美元 ARR", detail: isEn ? "Reach cash-flow breakeven across 60+ utilities" : "覆盖 60+ 区域电网并实现现金流打平" },
+          ],
+          speakerNotes: "清晰交代资金用途与下一轮里程碑。",
+          citationIds: [],
+        },
+      ],
+    };
+  }
+
+  if (id === "product-launch") {
+    return {
+      id: `showcase-launch-${locale}`,
+      title: isEn ? "PrismOS 3.0 — Keynote Launch" : "PrismOS 3.0 · 年度新品发布演讲",
+      subtitle: isEn ? "Zero-latency local intelligence meets cloud continuity" : "毫秒级端侧智能与云端多设备无缝连续性的融合",
+      scenario: "pitch",
+      language: locale,
+      density: "big-bold",
+      aspectRatio: "16:9",
+      themeId: "aurora-studio",
+      createdAt: now,
+      updatedAt: now,
+      sources: [],
+      annotations: [],
+      slides: [
+        {
+          id: "launch-1",
+          layout: "cover",
+          eyebrow: isEn ? "KEYNOTE · AUTUMN 2026" : "2026 秋季产品发布会",
+          title: isEn ? "Meet PrismOS 3.0: Designed for Flow, Built for Speed" : "认识 PrismOS 3.0：为心流而生，以速度重塑创作",
+          subtitle: isEn ? "One workspace across research, synthesis, and stage-ready delivery" : "把资料研读、结构构思与上台演示融为一体",
+          speakerNotes: "大字粗体演讲风格：每页只讲一个震撼记忆点。",
+          citationIds: [],
+        },
+        {
+          id: "launch-2",
+          layout: "metrics",
+          title: isEn ? "Three Breakthroughs Powering Instant Everyday Creation" : "三项底层突破，让每次创作都快得像呼吸",
+          metrics: [
+            { label: isEn ? "First Frame" : "首帧渲染", value: "120ms", delta: "4.5x Faster" },
+            { label: isEn ? "Layout Fidelity" : "导出还原度", value: "100%", delta: "1:1 Grid" },
+            { label: isEn ? "Quota Saved" : "额度节省", value: "-70%", delta: "Batch Diff" },
+          ],
+          takeaway: isEn ? "Speed turns AI from a novelty demo into a daily habit." : "只有足够快、足够可控，AI 才会真正进入每天的工作流。",
+          speakerNotes: "逐一停顿 3 秒让观众记住三个数字。",
+          citationIds: [],
+        },
+        {
+          id: "launch-3",
+          layout: "two-column",
+          title: isEn ? "From Rigid Templates to Living Adaptive Layouts" : "告别死板模板，进入自适应同源排版时代",
+          leftTitle: isEn ? "Yesterday" : "过去的痛点",
+          leftPoints: isEn ? ["Manual box nudging for hours", "Broken fonts when exported"] : ["通宵对齐几十个文本框", "导出后字体错位、列表粘连"],
+          rightTitle: isEn ? "PrismOS 3.0" : "PrismOS 3.0",
+          rightPoints: isEn ? ["Real-time overflow auto-fit", "16:9 & 9:16 native parity"] : ["实时溢出检测与一键自适配", "16:9 横屏与 9:16 竖屏同源交付"],
+          speakerNotes: "对比昨日与今日，引出实机演示。",
+          citationIds: [],
+        },
+      ],
+    };
+  }
+
+  if (id === "tech-paper") {
+    return {
+      id: `showcase-paper-${locale}`,
+      title: isEn ? "Sparse Routing for Long-Context Agents (ICML 2026)" : "长上下文 Agent 的稀疏路由架构（组会论文精讲）",
+      subtitle: isEn ? "Cutting KV-cache memory 58% with zero accuracy regression on 128K benchmarks" : "在 128K 基准零掉点前提下将 KV-Cache 显存降低 58%",
+      scenario: "academic",
+      language: locale,
+      density: "reading",
+      aspectRatio: "16:9",
+      themeId: "academic-paper",
+      createdAt: now,
+      updatedAt: now,
+      sources: [
+        {
+          id: "S1",
+          sourceType: "document",
+          title: "Section 4.2 Ablation Study (p. 7)",
+          excerpt: isEn
+            ? "Top-k block router reduces peak HBM usage from 61.4 GB to 25.8 GB (-58.0%) while matching dense attention (84.7 vs 84.5 EM)."
+            : "Top-k 块级路由将峰值显存由 61.4 GB 降至 25.8 GB（-58.0%），精确匹配率 84.7 略高于稠密注意力 84.5。",
+        },
+      ],
+      annotations: [],
+      slides: [
+        {
+          id: "paper-1",
+          layout: "cover",
+          eyebrow: isEn ? "PAPER SEMINAR · VERIFIED CITATIONS" : "学术论文组会 · 逐句原文溯源",
+          title: isEn
+            ? "Sparse Block Routing Cuts 128K Agent Memory by 58% Without Quality Loss"
+            : "块级稀疏路由将 128K Agent 推理显存压低 58% 且无精度损失",
+          subtitle: isEn ? "Every metric below links directly to Table 2 & Section 4.2" : "本演示稿所有指标均严格核验并关联论文原表",
+          speakerNotes: "学术分享开场直接给出核心结论和量化收益。",
+          citationIds: ["S1"],
+        },
+        {
+          id: "paper-2",
+          layout: "table",
+          title: isEn
+            ? "Sparse Block Router Matches Dense Baselines at Less Than Half the HBM Footprint"
+            : "消融实验：稀疏路由在不到一半显存下追平稠密基线",
+          table: {
+            headers: isEn ? ["Method", "128K EM (%)", "Peak HBM", "TTFT Latency"] : ["方法", "128K 准确率", "峰值显存", "首字延迟"],
+            rows: [
+              ["Dense FlashAttn-3", "84.5%", "61.4 GB", "1,420 ms"],
+              ["Sliding Window (16K)", "71.2%", "14.8 GB", "410 ms"],
+              ["Sparse Block Router (Ours)", "84.7%", "25.8 GB", "590 ms"],
+            ],
+            highlightCol: 0,
+          },
+          speakerNotes: "点击底部 [S1] 可直接核对论文第 7 页原句。",
+          citationIds: ["S1"],
+        },
+        {
+          id: "paper-3",
+          layout: "chart",
+          title: isEn
+            ? "Throughput Scales Linearly Past 64K Tokens Where Dense Attention OOMs"
+            : "超过 64K 上下文后，稀疏路由吞吐保持线性且不再 OOM",
+          chart: {
+            type: "bar",
+            title: isEn ? "Decode Throughput (tok/s)" : "解码吞吐对比（tok/s）",
+            categories: ["16K", "32K", "64K", "128K"],
+            series: [
+              { name: "Dense", values: [92, 68, 39, 14] },
+              { name: "Ours", values: [94, 88, 76, 61] },
+            ],
+            unit: "tok/s",
+          },
+          bullets: isEn
+            ? ["4.3x higher throughput at 128K sequence length", "Zero retraining required: lightweight 12M-param router head"]
+            : ["128K 长度下解码吞吐提升 4.3 倍", "仅需 12M 参数轻量路由头，无需重训基座模型"],
+          speakerNotes: "用柱状图直观呈现长上下文加速比。",
+          citationIds: ["S1"],
+        },
+      ],
+    };
+  }
+
+  // data-insights
+  return {
+    id: `showcase-data-${locale}`,
+    title: isEn ? "2026 APAC Enterprise AI Spend Insights" : "2026 亚太企业 AI 预算与回报洞察报告",
+    subtitle: isEn ? "Survey of 480 CIOs across finance, manufacturing, and retail" : "基于金融、制造与零售行业 480 位 CIO 深度调研",
+    scenario: "executive",
+    language: locale,
+    density: "presenting",
+    aspectRatio: "16:9",
+    themeId: "midnight-finance",
+    createdAt: now,
+    updatedAt: now,
+    sources: [],
+    annotations: [],
+    slides: [
+      {
+        id: "data-1",
+        layout: "cover",
+        eyebrow: isEn ? "MARKET INTELLIGENCE · 2026" : "行业研报 · 2026 年度洞察",
+        title: isEn
+          ? "Enterprise AI Budgets Shifted From Pilots to Workflow Automation in 2026"
+          : "2026 企业 AI 预算从“尝鲜试点”全面转向“生产级工作流”",
+        subtitle: isEn ? "Budget allocation breakdown and realized ROI across 480 organizations" : "480 家中大型企业真实预算结构与投资回报拆解",
+        speakerNotes: "金融研报暗金风格，适合高管与投资委员会阅读。",
+        citationIds: [],
+      },
+      {
+        id: "data-2",
+        layout: "chart",
+        title: isEn
+          ? "Workflow Agents & Data Pipelines Now Capture 68% of New AI Spend"
+          : "流程型 Agent 与数据管道已占据新增 AI 预算的 68%",
+        chart: {
+          type: "doughnut",
+          title: isEn ? "2026 Budget Share (%)" : "2026 新增预算占比（%）",
+          categories: isEn
+            ? ["Workflow Agents", "Data & RAG", "Copilot Seats", "Model Training"]
+            : ["流程型 Agent", "数据与检索", "通用对话席位", "自训模型"],
+          series: [{ name: "Share", values: [42, 26, 21, 11] }],
+          unit: "%",
+        },
+        bullets: isEn
+          ? ["Workflow agents overtook generic chat seats by 2:1", "In-house foundation model training fell to 11%"]
+          : ["流程型 Agent 投入已达通用聊天席位的 2 倍", "企业自训基础大模型占比萎缩至 11%"],
+        speakerNotes: "环形图清楚展示预算向业务闭环集中。",
+        citationIds: [],
+      },
+      {
+        id: "data-3",
+        layout: "metrics",
+        title: isEn
+          ? "Top-Quartile Adopters Realize 3.2x Higher ROI Through Governance First"
+          : "坚持“治理先行”的头部企业 ROI 达到行业均值的 3.2 倍",
+        metrics: [
+          { label: isEn ? "Median Payback" : "中位回收周期", value: isEn ? "7.4 mo" : "7.4 个月", delta: "-3.1 mo YoY" },
+          { label: isEn ? "Top-Quartile ROI" : "头部企业 ROI", value: "3.2x", delta: "vs 1.1x laggards" },
+          { label: isEn ? "Shadow AI Incidents" : "影子 AI 风险", value: "-84%", delta: "Unified gateway" },
+        ],
+        takeaway: isEn
+          ? "Centralized quota visibility and auditability accelerate—rather than slow—adoption."
+          : "统一的权限与额度透明治理反而加速了业务部门的规模采用。",
+        speakerNotes: "收束核心洞见，引出行动建议。",
+        citationIds: [],
+      },
+    ],
+  };
+}
+

@@ -23,6 +23,8 @@ export const ALL_LAYOUTS: readonly LayoutType[] = [
 
 export type DensityMode = "big-bold" | "presenting" | "reading";
 
+export type AspectRatio = "16:9" | "9:16";
+
 export type ChartType = "bar" | "line" | "doughnut";
 
 export type ScenarioType =
@@ -152,6 +154,7 @@ export interface Deck {
   scenario: ScenarioType;
   language: DeckLanguage;
   density: DensityMode;
+  aspectRatio?: AspectRatio;
   themeId: string;
   customTheme?: ThemeConfig;
   slides: SlideAST[];
@@ -397,6 +400,7 @@ export function validateDeck(input: unknown): Deck {
     scenario: d.scenario ?? "general",
     language: d.language ?? "auto",
     density: d.density ?? "presenting",
+    aspectRatio: d.aspectRatio === "9:16" ? "9:16" : "16:9",
     themeId: typeof d.themeId === "string" && d.themeId ? d.themeId : "swiss-editorial",
     customTheme: d.customTheme,
     slides: d.slides.map((s, i) => normalizeSlide(s, i)),
@@ -439,5 +443,40 @@ export function estimateSpeakingSeconds(slides: SlideAST[]): {
   return {
     perSlide,
     total: perSlide.reduce((sum, s) => sum + s, 0),
+  };
+}
+
+export function createBlankDeck(
+  locale: "zh-CN" | "en",
+  aspectRatio: AspectRatio = "16:9",
+  themeId = "swiss-editorial",
+): Deck {
+  const now = new Date().toISOString();
+  const isEn = locale === "en";
+  return {
+    id: createId("deck"),
+    title: isEn ? "Untitled Presentation" : "未命名演示文稿",
+    subtitle: isEn ? "Created manually in PrismDeck" : "在 PrismDeck 手动创建",
+    scenario: "general",
+    language: locale,
+    density: "presenting",
+    aspectRatio,
+    themeId,
+    createdAt: now,
+    updatedAt: now,
+    sources: [],
+    annotations: [],
+    slides: [
+      {
+        ...createEmptySlide("cover", createId("slide")),
+        eyebrow: isEn ? "PRESENTATION · 2026" : "演示文稿 · 2026",
+        title: isEn ? "Click Any Title to Start Writing" : "点击任意标题开始创作你的演示文稿",
+        subtitle: isEn
+          ? "Switch layouts, add native charts, or invite AI annotations anytime"
+          : "随时切换 9 种版式、编辑原生图表，或给多页添加批注让 AI 批量润色",
+      },
+      createEmptySlide("bullets", createId("slide")),
+      createEmptySlide("metrics", createId("slide")),
+    ],
   };
 }

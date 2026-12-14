@@ -133,6 +133,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
             slide={slide}
             theme={theme}
             density={deck.density}
+            aspectRatio={deck.aspectRatio}
             slideNumber={index + 1}
             sources={deck.sources}
             imageUrl={imagePreviewUrls[slide.id]}

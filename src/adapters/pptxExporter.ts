@@ -36,7 +36,12 @@ export async function exportDeckToPptxBytes(
   corsBlockedSlides: CorsBlockedSlide[];
 }> {
   const pptx = new PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE"; // 13.333 x 7.5 in
+  if (deck.aspectRatio === "9:16") {
+    pptx.defineLayout({ name: "PORTRAIT_9_16", width: 7.5, height: 13.333 });
+    pptx.layout = "PORTRAIT_9_16";
+  } else {
+    pptx.layout = "LAYOUT_WIDE"; // 13.333 x 7.5 in
+  }
   pptx.title = deck.title;
   pptx.subject = deck.subtitle ?? "Generated with PrismDeck on Anna";
   pptx.author = "PrismDeck";
@@ -48,7 +53,13 @@ export async function exportDeckToPptxBytes(
     const pptSlide = pptx.addSlide();
     pptSlide.background = { color: hexNoHash(theme.bg) };
 
-    const { boxes } = computeSlideLayout(slideAst, theme, deck.density, idx + 1);
+    const { boxes } = computeSlideLayout(
+      slideAst,
+      theme,
+      deck.density,
+      idx + 1,
+      deck.aspectRatio ?? "16:9",
+    );
 
     for (const box of boxes) {
       if (box.kind === "shape") {
@@ -79,10 +90,11 @@ export async function exportDeckToPptxBytes(
 
         if (box.items && box.items.length > 0) {
           pptSlide.addText(
-            box.items.map((item) => ({
+            box.items.map((item, itemIdx) => ({
               text: item,
               options: {
                 bullet: true,
+                breakLine: itemIdx < box.items!.length - 1,
                 paraSpaceAfter: 8,
               },
             })),

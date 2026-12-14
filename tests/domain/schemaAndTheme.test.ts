@@ -13,8 +13,8 @@ import {
 import { createDemoDeck } from "../../src/domain/demo/demoDeck";
 
 describe("domain schema, themes & demo deck", () => {
-  it("all 6 built-in themes meet WCAG AA contrast (>= 4.5)", () => {
-    expect(BUILT_IN_THEMES).toHaveLength(6);
+  it("all 8 built-in themes meet WCAG AA contrast (>= 4.5)", () => {
+    expect(BUILT_IN_THEMES).toHaveLength(8);
     for (const theme of BUILT_IN_THEMES) {
       expect(contrastRatio(theme.ink, theme.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(theme.accentInk, theme.accent)).toBeGreaterThanOrEqual(4.5);

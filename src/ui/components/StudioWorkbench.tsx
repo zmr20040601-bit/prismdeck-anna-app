@@ -24,6 +24,7 @@ import {
   createEmptySlide,
   createId,
   estimateSpeakingSeconds,
+  type AspectRatio,
   type ChartType,
   type CuLedgerEntry,
   type Deck,
@@ -74,6 +75,8 @@ interface StudioWorkbenchProps {
   onPresent: () => void;
   onOpenShare: () => void;
   onExportPptx: () => void;
+  onExportPngZip: () => void;
+  onExportPdf: () => void;
   onImportCorsImages: (slides: CorsBlockedSlide[]) => void;
   onOpenImagePicker: () => void;
   onRunBatchAnnotations: () => void;
@@ -107,6 +110,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   onPresent,
   onOpenShare,
   onExportPptx,
+  onExportPngZip,
+  onExportPdf,
   onImportCorsImages,
   onOpenImagePicker,
   onRunBatchAnnotations,
@@ -117,6 +122,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   const [rightTab, setRightTab] = useState<"layout" | "refine" | "design">("layout");
   const [annotationDraft, setAnnotationDraft] = useState("");
   const [showLedger, setShowLedger] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const [notesOpen, setNotesOpen] = useState(true);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const pptxThemeInputRef = useRef<HTMLInputElement | null>(null);
@@ -318,6 +324,30 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* 16:9 / 9:16 Aspect Ratio quick switch (0 CU) */}
+          <div
+            className="inline-flex rounded-lg p-0.5 text-[11px]"
+            style={{ background: "var(--surface-2)" }}
+          >
+            {(["16:9", "9:16"] as AspectRatio[]).map((r) => {
+              const active = (deck.aspectRatio ?? "16:9") === r;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => onMutateDeck((prev) => ({ ...prev, aspectRatio: r }))}
+                  className="cursor-pointer rounded-md px-2 py-0.5 font-semibold"
+                  style={{
+                    background: active ? "var(--surface-1)" : "transparent",
+                    color: active ? "var(--brand)" : "var(--ink-muted)",
+                  }}
+                >
+                  {r}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Density quick switch (0 CU) */}
           <select
             value={deck.density}
@@ -391,16 +421,70 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             {t.share}
           </button>
 
-          <button
-            type="button"
-            disabled={isExporting}
-            onClick={onExportPptx}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50"
-            style={{ background: "var(--brand)" }}
-          >
-            <Download className="h-3.5 w-3.5" />
-            {isExporting ? t.exporting : t.exportPptx}
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => setShowExportMenu((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+              style={{ background: "var(--brand-gradient)" }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {isExporting ? t.exporting : locale === "en" ? "Export ▾" : "导出 ▾"}
+            </button>
+            {showExportMenu && (
+              <div
+                className="absolute right-0 top-9 z-40 w-52 overflow-hidden rounded-xl border py-1 text-xs shadow-xl"
+                style={{ background: "var(--surface-1)", borderColor: "var(--border-strong)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    onExportPptx();
+                  }}
+                  className="flex w-full cursor-pointer flex-col px-3.5 py-2 text-left hover:bg-black/5"
+                >
+                  <span className="font-semibold">
+                    {locale === "en" ? "PowerPoint (.pptx)" : "原生可编辑 PowerPoint (.pptx)"}
+                  </span>
+                  <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {locale === "en" ? "Editable text, charts & notes" : "文字/图表/备注 1:1 可二次编辑"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    onExportPdf();
+                  }}
+                  className="flex w-full cursor-pointer flex-col px-3.5 py-2 text-left hover:bg-black/5"
+                >
+                  <span className="font-semibold">
+                    {locale === "en" ? "Vector PDF (Print)" : "高清矢量 PDF（打印导出）"}
+                  </span>
+                  <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {locale === "en" ? "Crisp vector text & SVG charts" : "矢量排版与 SVG 图表零失真"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    onExportPngZip();
+                  }}
+                  className="flex w-full cursor-pointer flex-col px-3.5 py-2 text-left hover:bg-black/5"
+                >
+                  <span className="font-semibold">
+                    {locale === "en" ? "High-Res PNG Pack (.zip)" : "高清图片包 PNG (.zip)"}
+                  </span>
+                  <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {locale === "en" ? "Ready for social & mobile sharing" : "适合微信/小红书/LinkedIn 传播"}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Expandable CU Ledger Popover */}
@@ -478,6 +562,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       slide={s}
                       theme={theme}
                       density={deck.density}
+                      aspectRatio={deck.aspectRatio}
                       slideNumber={idx + 1}
                       imageUrl={imagePreviewUrls[s.id]}
                       interactive={false}
@@ -607,6 +692,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 slide={slide}
                 theme={theme}
                 density={deck.density}
+                aspectRatio={deck.aspectRatio}
                 slideNumber={safeIdx + 1}
                 sources={deck.sources}
                 imageUrl={imagePreviewUrls[slide.id]}
