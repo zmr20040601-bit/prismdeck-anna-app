@@ -25,6 +25,36 @@ export type DensityMode = "big-bold" | "presenting" | "reading";
 
 export type AspectRatio = "16:9" | "9:16";
 
+export type FontPreset = "sans" | "serif" | "geometric" | "mono";
+
+export function getFontSpec(preset: FontPreset = "sans"): {
+  cssFamily: string;
+  pptxFace: string;
+} {
+  switch (preset) {
+    case "serif":
+      return {
+        cssFamily: '"Georgia", "Songti SC", "STSong", "SimSun", serif',
+        pptxFace: "SimSun",
+      };
+    case "geometric":
+      return {
+        cssFamily: '"Avenir Next", "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif',
+        pptxFace: "Avenir Next",
+      };
+    case "mono":
+      return {
+        cssFamily: '"SF Mono", "Menlo", "Consolas", "PingFang SC", monospace',
+        pptxFace: "Consolas",
+      };
+    default:
+      return {
+        cssFamily: '"Inter", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
+        pptxFace: "Microsoft YaHei",
+      };
+  }
+}
+
 export type ChartType = "bar" | "line" | "doughnut";
 
 export type ScenarioType =
@@ -163,6 +193,7 @@ export interface Deck {
   language: DeckLanguage;
   density: DensityMode;
   aspectRatio?: AspectRatio;
+  fontPreset?: FontPreset;
   themeId: string;
   customTheme?: ThemeConfig;
   slides: SlideAST[];

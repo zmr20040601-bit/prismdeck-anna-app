@@ -33,6 +33,7 @@ import {
   type CuLedgerEntry,
   type Deck,
   type DensityMode,
+  type FontPreset,
   type LayoutType,
   type SlideAST,
   type ThemeConfig,
@@ -93,6 +94,10 @@ interface StudioWorkbenchProps {
   onOpenImagePicker: () => void;
   onRunBatchAnnotations: () => void;
   onQuickRefine: (action: QuickRefineAction) => void;
+  onCustomSlideEdit: (
+    instruction: string,
+    targetScope: "all" | "title" | "body" | "image",
+  ) => void;
   onContinueStream: () => void;
   onSpeakNotes?: (text: string) => Promise<string>;
   onGenerateQaCoach?: (persona: CoachPersona) => Promise<QaDefenseItem[]>;
@@ -130,13 +135,15 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   onOpenImagePicker,
   onRunBatchAnnotations,
   onQuickRefine,
+  onCustomSlideEdit,
   onContinueStream,
   onSpeakNotes,
   onGenerateQaCoach,
 }) => {
   const t = getStrings(locale);
   const isEn = locale === "en";
-  const [rightTab, setRightTab] = useState<"layout" | "refine" | "design" | "coach">("layout");
+  const [rightTab, setRightTab] = useState<"edit" | "style" | "coach">("edit");
+  const [editScope, setEditScope] = useState<"all" | "title" | "body" | "image">("all");
   const [designFilter, setDesignFilter] = useState<"all" | "light" | "dark">("all");
   const [coachPersona, setCoachPersona] = useState<CoachPersona>("executive");
   const [targetMinutes, setTargetMinutes] = useState<3 | 5 | 10>(5);
@@ -635,7 +642,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   type="button"
                   onClick={() => {
                     setShowStatusPopover(false);
-                    setRightTab("design");
+                    setRightTab("style");
                   }}
                   className="mb-3 flex w-full cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-left transition hover:border-[var(--border-strong)]"
                   style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
@@ -866,6 +873,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                         theme={theme}
                         density={deck.density}
                         aspectRatio={deck.aspectRatio}
+                        fontPreset={deck.fontPreset}
                         slideNumber={idx + 1}
                         imageUrl={imagePreviewUrls[s.id]}
                         interactive={false}
@@ -1017,10 +1025,15 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 theme={theme}
                 density={deck.density}
                 aspectRatio={deck.aspectRatio}
+                fontPreset={deck.fontPreset}
                 slideNumber={safeIdx + 1}
                 sources={deck.sources}
                 imageUrl={imagePreviewUrls[slide.id]}
                 onSlideChange={(updater) => onUpdateSlide(slide.id, updater)}
+                onSelectBlock={(blk) => {
+                  setEditScope(blk);
+                  setRightTab("edit");
+                }}
                 onRequestImagePicker={onOpenImagePicker}
               />
             </div>
@@ -1161,17 +1174,28 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           className="flex w-72 shrink-0 flex-col border-l lg:w-80"
           style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
         >
-          {/* Cirrus Pill Tabs */}
+          {/* 3 Clear, Plain-Language Inspector Tabs */}
           <div
             className="flex items-center justify-center border-b px-3 py-3"
             style={{ borderColor: "var(--border-subtle)" }}
           >
             <div className="cir-tabs w-full" role="tablist" aria-label="Inspector Tabs">
               {[
-                { id: "layout", label: t.tabLayout, count: 0 },
-                { id: "refine", label: t.tabRefine, count: deck.annotations.length },
-                { id: "design", label: t.tabDesign, count: lintIssues.length },
-                { id: "coach", label: isEn ? "Coach" : "演练", count: 0 },
+                {
+                  id: "edit",
+                  label: isEn ? "Edit Slide" : "AI 改本页",
+                  count: deck.annotations.length,
+                },
+                {
+                  id: "style",
+                  label: isEn ? "Style & Font" : "配色与字体",
+                  count: lintIssues.length,
+                },
+                {
+                  id: "coach",
+                  label: isEn ? "Rehearse" : "演讲助手",
+                  count: 0,
+                },
               ].map((tb) => {
                 const active = rightTab === tb.id;
                 return (
@@ -1183,7 +1207,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     data-active={active}
                     onClick={() => setRightTab(tb.id as typeof rightTab)}
                     className="cir-tab flex-1"
-                    style={{ padding: "0 6px", fontSize: 12 }}
+                    style={{ padding: "0 8px", fontSize: 12 }}
                   >
                     <span>{tb.label}</span>
                     {tb.count > 0 && (
@@ -1204,67 +1228,244 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           </div>
 
           <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
-            {/* TAB 1: LAYOUT, DENSITY, CHART DATA & MEDIA */}
-            {rightTab === "layout" && (
+            {/* TAB 1: DIRECT PER-SLIDE & PER-BLOCK AI EDIT + LAYOUT & MEDIA */}
+            {rightTab === "edit" && (
               <>
                 <section>
-                  <div className="mb-0.5 text-[13px] font-semibold">
-                    {isEn ? "Slide Layout" : "当前页版式"}
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-[13px] font-semibold">
+                      {isEn ? `Ask AI to Edit Slide ${safeIdx + 1}` : `让 AI 精细修改第 ${safeIdx + 1} 页`}
+                    </span>
                   </div>
                   <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
                     {isEn
-                      ? "Switch structure instantly while preserving your text."
-                      : "点击切换排版结构，已写文字内容自动保留。"}
+                      ? "Pick a specific block (or click text on the slide), then tell AI exactly what to add or change."
+                      : "选定要改的区块（或直接点画布文字），告诉 AI 具体要加什么、改哪里。"}
                   </p>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {ALL_LAYOUTS.map((l) => {
-                      const sel = slide.layout === l;
+
+                  {/* Target Block Selector */}
+                  <div className="mb-2.5 grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        ["all", isEn ? "Whole" : "整页"],
+                        ["title", isEn ? "Title" : "标题"],
+                        ["body", isEn ? "Content" : "内容区"],
+                        ["image", isEn ? "Image" : "配图"],
+                      ] as const
+                    ).map(([id, label]) => {
+                      const active = editScope === id;
                       return (
                         <button
-                          key={l}
+                          key={id}
                           type="button"
-                          onClick={() => switchLayout(l)}
-                          data-selected={sel}
-                          className="cir-card cursor-pointer px-2 py-2 text-center text-[11.5px] font-medium"
-                          style={{ borderRadius: 11 }}
+                          onClick={() => setEditScope(id)}
+                          className="cursor-pointer rounded-full border py-1 text-center text-[11.5px] font-medium transition"
+                          style={{
+                            background: active ? "var(--brand)" : "var(--surface-0)",
+                            borderColor: active ? "var(--brand)" : "var(--border-subtle)",
+                            color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
+                          }}
                         >
-                          {LAYOUT_LABELS[locale][l]}
+                          {label}
                         </button>
                       );
                     })}
                   </div>
-                </section>
 
-                {/* Image Picker Action Card */}
-                {(slide.layout === "image-split" || slide.layout === "cover") && (
-                  <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                  {/* Direct Image Action when Image block is selected */}
+                  {editScope === "image" ? (
+                    <div
+                      className="space-y-2.5 rounded-2xl border p-3.5"
+                      style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
+                    >
+                      <div className="text-[12px] font-semibold">
+                        {isEn ? "Add, Replace, or AI-Generate Image" : "给本页添加、替换或 AI 生成配图"}
+                      </div>
+                      <p className="m-0 text-[11px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
+                        {isEn
+                          ? "Supports local upload, web search, URL, or AI illustration. Automatically switches layout to Image Split if needed."
+                          : "支持本地上传、在线搜图或 AI 定制配图；若当前页暂无图位，会自动切换为图文分栏并保留所有文字。"}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (slide.layout !== "image-split" && slide.layout !== "cover") {
+                            switchLayout("image-split");
+                          }
+                          onOpenImagePicker();
+                        }}
+                        className="cir-btn cir-btn-sm w-full"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        <span>{isEn ? "Open Image Studio" : "打开配图工具（上传 / 搜图 / AI 生图）"}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className="space-y-2.5 rounded-2xl border p-3"
+                      style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
+                    >
+                      <textarea
+                        rows={3}
+                        value={annotationDraft}
+                        onChange={(e) => setAnnotationDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && annotationDraft.trim() && !isBusyAi) {
+                            e.preventDefault();
+                            const text = annotationDraft.trim();
+                            setAnnotationDraft("");
+                            onCustomSlideEdit(text, editScope);
+                          }
+                        }}
+                        placeholder={
+                          editScope === "title"
+                            ? isEn
+                              ? "e.g. Make the title punchier with a clear takeaway number…"
+                              : "例：把标题改得更有冲击力，加上一个核心数字结论…"
+                            : editScope === "body"
+                              ? isEn
+                                ? "e.g. Add a concrete customer example, or trim bullets to 3…"
+                                : "例：给内容区加一个具体案例，或精简成 3 条要点…"
+                              : isEn
+                                ? "e.g. Add a bottom summary callout, sharpen the tone, or reorganize into 2 columns…"
+                                : "例：给这页底部加一条核心结论，或把语气改得更像管理层汇报…"
+                        }
+                        className="w-full resize-none rounded-xl border p-2.5 text-xs leading-relaxed outline-none focus:border-[var(--signal)]"
+                        style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!annotationDraft.trim() || isBusyAi}
+                          onClick={() => {
+                            const text = annotationDraft.trim();
+                            setAnnotationDraft("");
+                            onCustomSlideEdit(text, editScope);
+                          }}
+                          className="cir-btn cir-btn-sm flex-1"
+                        >
+                          <span>{isBusyAi ? (isEn ? "Editing…" : "修改中…") : isEn ? "Apply Now" : "AI 立即修改"}</span>
+                          <CirArrowUpRight />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!annotationDraft.trim()}
+                          onClick={addAnnotation}
+                          className="cir-btn-ghost"
+                          style={{ height: 34, padding: "0 10px", fontSize: 11.5 }}
+                          title={
+                            isEn
+                              ? "Save note to revise multiple slides together in 1 AI call"
+                              : "先加入待改清单，多页写完后一次合并改稿更省额度"
+                          }
+                        >
+                          <span>{isEn ? "Queue" : "暂存多页"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick 1-click detail polish pills */}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {quickRefineItems.map((item) => (
+                      <button
+                        key={item.action}
+                        type="button"
+                        disabled={isBusyAi}
+                        onClick={() => onQuickRefine(item.action)}
+                        title={item.desc}
+                        className="cir-btn-ghost"
+                        style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
+                      >
+                        {item.title}
+                      </button>
+                    ))}
                     <button
                       type="button"
-                      onClick={onOpenImagePicker}
-                      className="cir-card flex w-full cursor-pointer items-center gap-3 p-3 text-left"
+                      onClick={() => {
+                        if (slide.layout !== "image-split" && slide.layout !== "cover") {
+                          switchLayout("image-split");
+                        }
+                        onOpenImagePicker();
+                      }}
+                      className="cir-btn-ghost"
+                      style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
                     >
-                      <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                        style={{ background: "var(--signal-soft)", color: "var(--signal)" }}
-                      >
-                        <ImagePlus className="h-4 w-4" />
+                      <ImagePlus className="h-3 w-3" />
+                      <span>{isEn ? "Add / Edit Image" : "加图 / 换图"}</span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* Queued Multi-Slide Revision Notes (only shown when user queues notes) */}
+                {deck.annotations.length > 0 && (
+                  <section
+                    className="space-y-2 border-t pt-4"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="flex items-center justify-between text-[12px] font-semibold">
+                      <span className="flex items-center gap-1.5">
+                        <MessageSquarePlus className="h-3.5 w-3.5" style={{ color: "var(--signal)" }} />
+                        {isEn
+                          ? `Multi-Slide Queue (${deck.annotations.length})`
+                          : `多页待改清单（${deck.annotations.length} 条）`}
                       </span>
-                      <span className="min-w-0">
-                        <span className="block text-[12.5px] font-semibold">{t.imageManage}</span>
-                        <span
-                          className="mt-0.5 block text-[11px]"
-                          style={{ color: "var(--ink-muted)" }}
+                    </div>
+                    {deck.annotations.map((ann) => {
+                      const idx = deck.slides.findIndex((s) => s.id === ann.slideId);
+                      return (
+                        <div
+                          key={ann.id}
+                          className="flex items-start justify-between gap-2 rounded-xl border p-2.5 text-[11.5px]"
+                          style={{
+                            background: "var(--surface-0)",
+                            borderColor: "var(--border-subtle)",
+                          }}
                         >
-                          {isEn
-                            ? "Upload, paste URL, web search, or generate"
-                            : "本地上传、图片链接、在线搜图或 AI 生成"}
-                        </span>
+                          <button
+                            type="button"
+                            onClick={() => idx >= 0 && onSelectSlide(idx)}
+                            className="cursor-pointer text-left leading-relaxed"
+                          >
+                            <span className="font-semibold" style={{ color: "var(--signal)" }}>
+                              {isEn ? `Slide ${idx + 1}:` : `第 ${idx + 1} 页：`}
+                            </span>{" "}
+                            {ann.note}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onMutateDeck((prev) => ({
+                                ...prev,
+                                annotations: prev.annotations.filter((a) => a.id !== ann.id),
+                              }))
+                            }
+                            className="cursor-pointer rounded-full p-0.5 opacity-55 hover:opacity-100"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      disabled={isBusyAi}
+                      onClick={onRunBatchAnnotations}
+                      className="cir-btn cir-btn-sm w-full"
+                    >
+                      <span>
+                        {isBusyAi
+                          ? isEn
+                            ? "Revising…"
+                            : "正在改稿…"
+                          : `${t.applyBatchBtn} (${deck.annotations.length})`}
                       </span>
+                      <CirArrowUpRight />
                     </button>
                   </section>
                 )}
 
-                {/* Native Chart Data Editor */}
+                {/* Native Chart Data Editor (when on a chart slide) */}
                 {slide.layout === "chart" && slide.chart && (
                   <section
                     className="space-y-3 rounded-2xl border p-3.5"
@@ -1274,8 +1475,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       <div className="text-[12.5px] font-semibold">{t.chartDataEditor}</div>
                       <p className="mt-0.5 mb-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
                         {isEn
-                          ? "Changes update the canvas and exported PowerPoint chart."
-                          : "修改数值实时重绘，导出后仍为可编辑图表。"}
+                          ? "Edit numbers live; exports as a native PowerPoint chart."
+                          : "改数值实时重绘，导出后在 PPT/WPS 里仍可双击编辑。"}
                       </p>
                     </div>
 
@@ -1370,7 +1571,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                                   type="button"
                                   disabled={slide.chart!.categories.length <= 2}
                                   onClick={() => removeChartRow(ci)}
-                                  className="cursor-pointer rounded-full p-1 opacity-50 hover:bg-black/5 hover:text-red-500 hover:opacity-100 disabled:opacity-20"
+                                  className="cir-hover-row cursor-pointer rounded-full p-1 opacity-50 hover:text-red-500 hover:opacity-100 disabled:opacity-20"
                                   title={isEn ? "Remove row" : "删除此行"}
                                 >
                                   <X className="h-3 w-3" />
@@ -1393,10 +1594,39 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   </section>
                 )}
 
+                {/* Switch Layout (Instant 0 CU) */}
+                <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="mb-0.5 text-[12.5px] font-semibold">
+                    {isEn ? "Switch Slide Layout" : "切换本页版式"}
+                  </div>
+                  <p className="mt-0 mb-2 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                    {isEn
+                      ? "Instant layout switch — your existing text stays intact."
+                      : "点选切换排版结构，已写文字内容自动保留。"}
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ALL_LAYOUTS.map((l) => {
+                      const sel = slide.layout === l;
+                      return (
+                        <button
+                          key={l}
+                          type="button"
+                          onClick={() => switchLayout(l)}
+                          data-selected={sel}
+                          className="cir-card cursor-pointer px-1.5 py-1.5 text-center text-[11px] font-medium"
+                          style={{ borderRadius: 10 }}
+                        >
+                          {LAYOUT_LABELS[locale][l]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
                 {/* Quick Citation Toggle */}
                 {deck.sources.length > 0 && (
                   <section
-                    className="space-y-2 rounded-2xl border p-3.5"
+                    className="space-y-2 rounded-2xl border p-3"
                     style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                   >
                     <div className="font-semibold">
@@ -1434,148 +1664,56 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               </>
             )}
 
-            {/* TAB 2: CLEAR AI POLISH & BATCH REVISION NOTES */}
-            {rightTab === "refine" && (
+            {/* TAB 2: COLORS, FONTS, RATIO & LAYOUT CHECK */}
+            {rightTab === "style" && (
               <>
-                {/* Self-Explanatory Quick Refine Cards */}
+                {/* Font Family Selector (Live Canvas + Real PowerPoint Export!) */}
                 <section>
-                  <div className="mb-0.5 text-[13px] font-semibold">{t.quickRefine}</div>
-                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? "Polishes this slide and shows a before/after preview before applying."
-                      : "只改当前这一页，改完后弹出左右对比窗口供你确认。"}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {quickRefineItems.map((item) => (
-                      <button
-                        key={item.action}
-                        type="button"
-                        disabled={isBusyAi}
-                        onClick={() => onQuickRefine(item.action)}
-                        className="cir-card flex cursor-pointer flex-col p-2.5 text-left disabled:opacity-45"
-                        style={{ borderRadius: 12 }}
-                      >
-                        <span className="text-[12.5px] font-semibold">{item.title}</span>
-                        <span
-                          className="mt-1 text-[11px] leading-snug"
-                          style={{ color: "var(--ink-muted)" }}
-                        >
-                          {item.desc}
-                        </span>
-                      </button>
-                    ))}
+                  <div className="mb-1.5 text-[12.5px] font-semibold">
+                    {isEn ? "Typography / Font" : "字体风格"}
                   </div>
-                </section>
-
-                {/* Cross-Slide Revision Queue */}
-                <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-                  <div className="mb-0.5 flex items-center gap-1.5 text-[13px] font-semibold">
-                    <MessageSquarePlus className="h-3.5 w-3.5" style={{ color: "var(--signal)" }} />
-                    <span>
-                      {isEn ? "Multi-Slide Revision Notes" : "跨页批注，一次打包改稿"}
-                    </span>
-                  </div>
-                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? `Pin notes on Slide ${safeIdx + 1} or other slides, then apply them all together.`
-                      : `先给第 ${safeIdx + 1} 页或其他页面记下修改意见，全部写完后再统一修改。`}
-                  </p>
-                  <div
-                    className="space-y-2.5 rounded-2xl border p-3"
-                    style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
-                  >
-                    <textarea
-                      rows={3}
-                      value={annotationDraft}
-                      onChange={(e) => setAnnotationDraft(e.target.value)}
-                      placeholder={t.addAnnotationPlaceholder}
-                      className="w-full resize-none rounded-xl border p-2.5 text-xs leading-relaxed outline-none focus:border-[var(--signal)]"
-                      style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
-                    />
-                    <button
-                      type="button"
-                      disabled={!annotationDraft.trim()}
-                      onClick={addAnnotation}
-                      className="cir-btn-ghost w-full"
-                      style={{ height: 34 }}
-                    >
-                      <span>{t.addAnnotationBtn}</span>
-                    </button>
-                  </div>
-                </section>
-
-                {deck.annotations.length > 0 && (
-                  <section className="space-y-2">
-                    <div className="text-[12px] font-semibold">
-                      {isEn
-                        ? `Queued Notes (${deck.annotations.length})`
-                        : `待改清单（${deck.annotations.length} 条）`}
-                    </div>
-                    {deck.annotations.map((ann) => {
-                      const idx = deck.slides.findIndex((s) => s.id === ann.slideId);
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: "sans", label: isEn ? "Modern Sans" : "现代黑体", sample: "Aa 演示" },
+                        { id: "serif", label: isEn ? "Editorial Serif" : "优雅宋体", sample: "Aa 刊物" },
+                        { id: "geometric", label: isEn ? "Clean Round" : "现代圆体", sample: "Aa 产品" },
+                        { id: "mono", label: isEn ? "Tech Mono" : "清晰等宽", sample: "01 数据" },
+                      ] as Array<{ id: FontPreset; label: string; sample: string }>
+                    ).map((fp) => {
+                      const active = (deck.fontPreset ?? "sans") === fp.id;
+                      const fontCss =
+                        fp.id === "serif"
+                          ? '"Georgia", "Songti SC", serif'
+                          : fp.id === "mono"
+                            ? '"SF Mono", monospace'
+                            : fp.id === "geometric"
+                              ? '"Avenir Next", "Hiragino Sans GB", sans-serif'
+                              : undefined;
                       return (
-                        <div
-                          key={ann.id}
-                          className="flex items-start justify-between gap-2 rounded-xl border p-2.5 text-[11.5px]"
-                          style={{
-                            background: "var(--surface-0)",
-                            borderColor: "var(--border-subtle)",
-                          }}
+                        <button
+                          key={fp.id}
+                          type="button"
+                          data-selected={active}
+                          onClick={() => onMutateDeck((prev) => ({ ...prev, fontPreset: fp.id }))}
+                          className="cir-card flex cursor-pointer items-center justify-between px-2.5 py-2 text-left"
+                          style={{ borderRadius: 11 }}
                         >
-                          <button
-                            type="button"
-                            onClick={() => idx >= 0 && onSelectSlide(idx)}
-                            className="cursor-pointer text-left leading-relaxed"
+                          <span className="text-[11.5px] font-medium">{fp.label}</span>
+                          <span
+                            className="text-[11px] opacity-65"
+                            style={{ fontFamily: fontCss }}
                           >
-                            <span className="font-semibold" style={{ color: "var(--signal)" }}>
-                              {isEn ? `Slide ${idx + 1}:` : `第 ${idx + 1} 页：`}
-                            </span>{" "}
-                            {ann.note}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onMutateDeck((prev) => ({
-                                ...prev,
-                                annotations: prev.annotations.filter((a) => a.id !== ann.id),
-                              }))
-                            }
-                            className="cursor-pointer rounded-full p-0.5 opacity-55 hover:opacity-100"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                            {fp.sample}
+                          </span>
+                        </button>
                       );
                     })}
+                  </div>
+                </section>
 
-                    <button
-                      type="button"
-                      disabled={isBusyAi}
-                      onClick={onRunBatchAnnotations}
-                      className="cir-btn w-full"
-                    >
-                      <span>
-                        {isBusyAi
-                          ? isEn
-                            ? "Revising…"
-                            : "正在改稿…"
-                          : `${t.applyBatchBtn} (${deck.annotations.length})`}
-                      </span>
-                      <CirArrowUpRight />
-                    </button>
-                    <p className="m-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      {t.applyBatchSub}
-                    </p>
-                  </section>
-                )}
-              </>
-            )}
-
-            {/* TAB 3: WHOLE-DECK APPEARANCE (RATIO, DENSITY, THEME & HEALTH) */}
-            {rightTab === "design" && (
-              <>
-                {/* Canvas Aspect Ratio + Text Density (grouped logically under whole-deck Appearance) */}
-                <section className="space-y-3">
+                {/* Canvas Aspect Ratio + Text Size */}
+                <section className="space-y-3 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
                   <div>
                     <div className="mb-1.5 text-[12.5px] font-semibold">
                       {isEn ? "Slide Ratio" : "画布比例"}
@@ -1608,7 +1746,9 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-[12.5px] font-semibold">{t.density}</div>
+                    <div className="mb-1.5 text-[12.5px] font-semibold">
+                      {isEn ? "Text Size & Density" : "字号大小"}
+                    </div>
                     <div className="cir-tabs w-full" role="tablist" aria-label={t.density}>
                       {(["big-bold", "presenting", "reading"] as DensityMode[]).map((d) => (
                         <button
@@ -1630,7 +1770,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
 
                 <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold">{t.themeLabel}</span>
+                    <span className="text-[12.5px] font-semibold">{t.themeLabel}</span>
                     <div className="cir-tabs" style={{ padding: 2 }}>
                       {(
                         [
@@ -1652,12 +1792,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       ))}
                     </div>
                   </div>
-                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? "Switch palette across all slides instantaneously."
-                      : "一键更换整份演示文稿的色彩风格。"}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {[
                       ...BUILT_IN_THEMES,
                       ...(deck.customTheme ? [deck.customTheme] : []),
@@ -1680,7 +1815,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           }
                           data-selected={sel}
                           className="cir-card flex cursor-pointer items-center gap-2 p-2 text-left text-[11.5px]"
-                          style={{ borderRadius: 12 }}
+                          style={{ borderRadius: 11 }}
                         >
                           <span
                             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border"
@@ -1705,12 +1840,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     })}
                   </div>
 
-                  <div className="mt-3 grid grid-cols-1 gap-2">
+                  <div className="mt-2.5 grid grid-cols-1 gap-1.5">
                     <button
                       type="button"
                       onClick={() => logoInputRef.current?.click()}
                       className="cir-btn-ghost w-full"
-                      style={{ height: 34 }}
+                      style={{ height: 32, fontSize: 11.5 }}
                     >
                       <span>{t.uploadLogo}</span>
                     </button>
@@ -1725,7 +1860,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       type="button"
                       onClick={() => pptxThemeInputRef.current?.click()}
                       className="cir-btn-ghost w-full"
-                      style={{ height: 34 }}
+                      style={{ height: 32, fontSize: 11.5 }}
                     >
                       <span>{t.uploadPptxTheme}</span>
                     </button>
@@ -1739,11 +1874,11 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   </div>
                 </section>
 
-                {/* Live Layout Check */}
+                {/* Layout Check */}
                 <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[13px] font-semibold">
-                      {isEn ? "Layout Check" : "实时排版检查"}
+                    <span className="text-[12.5px] font-semibold">
+                      {isEn ? "Layout Check" : "排版体检"}
                     </span>
                     {slideIssues.some((i) => i.autoFixable) && (
                       <button
@@ -1752,7 +1887,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           onUpdateSlide(slide.id, (prev) => autoFixSlide(prev, deck.density))
                         }
                         className="cir-btn cir-btn-sm"
-                        style={{ height: 28, padding: "0 10px", fontSize: 11 }}
+                        style={{ height: 26, padding: "0 10px", fontSize: 11 }}
                       >
                         {t.autoFix}
                       </button>
@@ -1770,8 +1905,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span>
                         {isEn
-                          ? "Every slide looks balanced and readable."
-                          : "所有页面字数、溢出与标题结构均表现良好。"}
+                          ? "All slides look balanced with no text overflow."
+                          : "所有页面排版清晰，没有文字溢出。"}
                       </span>
                     </div>
                   ) : (
@@ -1802,26 +1937,25 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               </>
             )}
 
-            {/* TAB 4: STORY ARC PULSE & AUDIENCE Q&A DEFENSE COACH */}
+            {/* TAB 3: PLAIN-LANGUAGE PRESENTATION ASSISTANT (TIMING + Q&A PREP) */}
             {rightTab === "coach" && (
               <>
-                {/* Story Arc & Pacing Pulse (0 CU Live Domain Intelligence) */}
                 <section>
                   <div className="mb-1 flex items-center justify-between">
                     <span className="text-[13px] font-semibold">
-                      {isEn ? "Story Arc & Pacing Pulse" : "叙事节奏与视觉脉冲"}
+                      {isEn ? "Speaking Time & Pacing" : "演讲时长与节奏"}
                     </span>
                     <span
                       className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
                       style={{ background: "var(--signal-soft)", color: "var(--signal)" }}
                     >
-                      {storyReport.score} / 100
+                      ~{formatDuration(storyReport.totalSeconds)}
                     </span>
                   </div>
-                  <p className="mt-0 mb-3 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                  <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
                     {isEn
-                      ? "Click any bar to jump to that slide. Blue = data/charts, dark = visual, gray = text."
-                      : "点击脉冲柱可直达对应页。蓝色=数据图表，深色=结构视觉，浅灰=纯文字。"}
+                      ? "Click any bar to jump to that slide. Blue bars have charts or metrics."
+                      : "点击柱子可跳到对应页；蓝色代表图表/数据页，方便控制整场节奏。"}
                   </p>
 
                   {/* Interactive Rhythm Bar Strip */}
@@ -1829,7 +1963,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     className="rounded-2xl border p-3"
                     style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                   >
-                    <div className="flex h-16 items-end gap-1.5">
+                    <div className="flex h-14 items-end gap-1.5">
                       {storyReport.rhythm.map((pt) => {
                         const isCur = pt.slideIndex === safeIdx;
                         const barColor =
@@ -1849,7 +1983,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                             <span
                               className="w-full rounded-t-md transition-all duration-200 group-hover:opacity-90"
                               style={{
-                                height: `${Math.round(pt.intensity * 48)}px`,
+                                height: `${Math.round(pt.intensity * 42)}px`,
                                 background: barColor,
                                 outline: isCur ? "2px solid var(--signal)" : "none",
                                 outlineOffset: 1,
@@ -1866,21 +2000,14 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       })}
                     </div>
 
-                    <div className="mt-2.5 flex items-center justify-between border-t pt-2 text-[11px]" style={{ borderColor: "var(--border-subtle)" }}>
+                    <div
+                      className="mt-2.5 flex items-center justify-between border-t pt-2 text-[11px]"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
                       <span style={{ color: "var(--ink-muted)" }}>
-                        {isEn ? `Visual/Data ratio: ${storyReport.visualRatio}%` : `图表与视觉页占比 ${storyReport.visualRatio}%`}
-                      </span>
-                      <span className="font-medium">
-                        ~{formatDuration(storyReport.totalSeconds)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Target Meeting Time Fit */}
-                  <div className="mt-3">
-                    <div className="mb-1.5 flex items-center justify-between text-[11.5px]">
-                      <span style={{ color: "var(--ink-muted)" }}>
-                        {isEn ? "Target meeting slot" : "目标汇报时长"}
+                        {isEn
+                          ? `Visual & data slides: ${storyReport.visualRatio}%`
+                          : `图表与视觉页占比 ${storyReport.visualRatio}%`}
                       </span>
                       <span
                         className="font-medium"
@@ -1895,16 +2022,23 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       >
                         {pacingFit.status === "on-pace"
                           ? isEn
-                            ? "Well paced"
-                            : "节奏刚好"
+                            ? "Fits slot well"
+                            : "时长刚好"
                           : pacingFit.status === "tight"
                             ? isEn
                               ? `~${Math.ceil(pacingFit.deltaSeconds / 60)}m over`
-                              : `略长约 ${Math.max(1, Math.round(pacingFit.deltaSeconds / 60))} 分钟`
+                              : `偏长约 ${Math.max(1, Math.round(pacingFit.deltaSeconds / 60))} 分钟`
                             : isEn
-                              ? "Leaves Q&A buffer"
-                              : "留有充足提问时间"}
+                              ? "Leaves Q&A time"
+                              : "留有充足问答时间"}
                       </span>
+                    </div>
+                  </div>
+
+                  {/* Target Meeting Time Fit */}
+                  <div className="mt-2.5">
+                    <div className="mb-1.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                      {isEn ? "Check against your time slot" : "按你的实际演讲时长校准"}
                     </div>
                     <div className="cir-tabs w-full">
                       {([3, 5, 10] as const).map((m) => (
@@ -1923,15 +2057,15 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   </div>
                 </section>
 
-                {/* Audience Q&A Defense Coach */}
+                {/* Audience Q&A Prep */}
                 <section className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
                   <div className="mb-0.5 text-[13px] font-semibold">
-                    {isEn ? "Audience Q&A Simulator" : "听众犀利提问模拟"}
+                    {isEn ? "Practice Audience Q&A" : "评委提问预演"}
                   </div>
                   <p className="mt-0 mb-2.5 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
                     {isEn
-                      ? "Rehearse tough questions before stepping on stage, and inject answers straight into speaker notes."
-                      : "上台前先过一遍评委可能追问的难题，高分话术可一键写入对应页的演讲备注。"}
+                      ? "Preview tough questions before presenting and save answers right into your speaker notes."
+                      : "上台前先看听众可能会追问的问题，参考应答可一键写入对应页的备注。"}
                   </p>
 
                   <div className="mb-3 grid grid-cols-2 gap-1.5">

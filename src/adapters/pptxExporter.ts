@@ -1,6 +1,11 @@
 import PptxGenJS from "pptxgenjs";
 import { computeSlideLayout } from "../domain/layout/engine";
-import type { Deck, SlideImageRef, ThemeConfig } from "../domain/schema/deck";
+import {
+  getFontSpec,
+  type Deck,
+  type SlideImageRef,
+  type ThemeConfig,
+} from "../domain/schema/deck";
 import type { HostPort } from "../ports/hostPort";
 
 export interface CorsBlockedSlide {
@@ -47,6 +52,7 @@ export async function exportDeckToPptxBytes(
   pptx.author = "PrismDeck";
 
   const corsBlockedSlides: CorsBlockedSlide[] = [];
+  const deckFontFace = getFontSpec(deck.fontPreset).pptxFace;
 
   for (let idx = 0; idx < deck.slides.length; idx++) {
     const slideAst = deck.slides[idx];
@@ -106,7 +112,7 @@ export async function exportDeckToPptxBytes(
               fontSize: box.fontSizePt,
               bold: box.fontWeight === "bold" || box.fontWeight === "semibold",
               color: hexNoHash(box.color),
-              fontFace: "Microsoft YaHei",
+              fontFace: deckFontFace,
               align: box.align ?? "left",
               valign,
               lineSpacingMultiple: box.lineHeight ?? 1.35,
@@ -123,7 +129,7 @@ export async function exportDeckToPptxBytes(
             fontSize: box.fontSizePt,
             bold: box.fontWeight === "bold" || box.fontWeight === "semibold",
             color: hexNoHash(box.color),
-            fontFace: "Microsoft YaHei",
+            fontFace: deckFontFace,
             align: box.align ?? "left",
             valign,
             lineSpacingMultiple: box.lineHeight ?? 1.3,
@@ -185,7 +191,7 @@ export async function exportDeckToPptxBytes(
               fill: { color: hexNoHash(box.headerBg) },
               color: hexNoHash(box.headerInk),
               fontSize: box.fontSizePt,
-              fontFace: "Microsoft YaHei",
+              fontFace: deckFontFace,
               margin: [6, 8, 6, 8] as [number, number, number, number],
             },
           })),
@@ -204,7 +210,7 @@ export async function exportDeckToPptxBytes(
                   fill: { color: hexNoHash(bg) },
                   color: hexNoHash(box.ink),
                   fontSize: box.fontSizePt,
-                  fontFace: "Microsoft YaHei",
+                  fontFace: deckFontFace,
                   margin: [6, 8, 6, 8] as [number, number, number, number],
                 },
               };

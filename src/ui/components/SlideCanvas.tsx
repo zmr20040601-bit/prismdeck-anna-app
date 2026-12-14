@@ -6,12 +6,14 @@ import {
   type LayoutBox,
   type TextBox,
 } from "../../domain/layout/engine";
-import type {
-  AspectRatio,
-  CitationItem,
-  DensityMode,
-  SlideAST,
-  ThemeConfig,
+import {
+  getFontSpec,
+  type AspectRatio,
+  type CitationItem,
+  type DensityMode,
+  type FontPreset,
+  type SlideAST,
+  type ThemeConfig,
 } from "../../domain/schema/deck";
 import { ChartSvg } from "./ChartSvg";
 
@@ -20,11 +22,13 @@ interface SlideCanvasProps {
   theme: ThemeConfig;
   density: DensityMode;
   aspectRatio?: AspectRatio;
+  fontPreset?: FontPreset;
   slideNumber?: number;
   sources?: CitationItem[];
   imageUrl?: string;
   interactive?: boolean;
   onSlideChange?: (updater: (prev: SlideAST) => SlideAST) => void;
+  onSelectBlock?: (blockKind: "all" | "title" | "body" | "image") => void;
   onRequestImagePicker?: () => void;
 }
 
@@ -106,17 +110,20 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   theme,
   density,
   aspectRatio = "16:9",
+  fontPreset = "sans",
   slideNumber,
   sources = [],
   imageUrl,
   interactive = true,
   onSlideChange,
+  onSelectBlock,
   onRequestImagePicker,
 }) => {
   const [editingBoxId, setEditingBoxId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
   const [openCitationId, setOpenCitationId] = useState<string | null>(null);
   const dims = getSlideDimensions(aspectRatio);
+  const fontSpec = getFontSpec(fontPreset);
 
   const { boxes } = useMemo(
     () => computeSlideLayout(slide, theme, density, slideNumber, aspectRatio),
@@ -133,6 +140,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
   const startEdit = (box: TextBox) => {
     if (!interactive || !onSlideChange || !box.editTarget) return;
+    if (onSelectBlock) {
+      const f = box.editTarget.field;
+      onSelectBlock(f === "title" || f === "subtitle" || f === "eyebrow" ? "title" : "body");
+    }
     setEditingBoxId(box.id);
     setDraftText(box.items ? box.items.join("\n") : box.text);
   };
@@ -384,6 +395,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         containerType: "inline-size",
         background: theme.bg,
         border: `1px solid ${theme.border}`,
+        fontFamily: fontSpec.cssFamily,
       }}
       onClick={() => openCitationId && setOpenCitationId(null)}
     >

@@ -469,6 +469,57 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     }
   };
 
+  const handleCustomSlideEdit = async (
+    instruction: string,
+    targetScope: "all" | "title" | "body" | "image",
+  ) => {
+    if (!host || !store.deck || !instruction.trim()) return;
+    const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, store.deck.slides.length - 1));
+    const activeSlide = store.deck.slides[clampedIdx];
+    if (!activeSlide) return;
+
+    const scopePrefix: Record<"all" | "title" | "body" | "image", string> = {
+      all: "",
+      title: "Focus specifically on the slide title / subtitle / eyebrow while keeping other blocks stable: ",
+      body: "Focus specifically on the main body content (bullets, metrics, table, chart, timeline, or callout) while keeping the title intact unless requested: ",
+      image: "Focus on updating layout/caption/text around the visual/image area: ",
+    };
+
+    setIsGenerating(true);
+    setErrorMessage(null);
+    try {
+      const { systemPrompt, userPrompt } = buildSingleSlideRefinePrompt(
+        store.deck,
+        activeSlide,
+        `${scopePrefix[targetScope]}${instruction.trim()}`,
+      );
+      const res = await host.llmComplete({
+        systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        maxTokens: 2048,
+        temperature: 0.35,
+      });
+      store.recordCu({
+        action: `Edit Slide ${clampedIdx + 1}`,
+        model: res.model,
+        inputTokens: res.inputTokens,
+        outputTokens: res.outputTokens,
+        cu: res.quotaConsumed,
+      });
+      const revised = parseBatchRevisionResponse(res.text, store.deck.slides, activeSlide.id);
+      const diffs = computeSlideDiffs(store.deck.slides, revised);
+      if (diffs.length > 0) {
+        setPendingDiffs(diffs);
+      } else {
+        setErrorMessage(locale === "en" ? "No slide changes returned." : "模型未返回可应用改动。");
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleQuickRefine = async (action: QuickRefineAction) => {
     if (!host || !store.deck) return;
     const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, store.deck.slides.length - 1));
@@ -762,6 +813,9 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             onOpenImagePicker={() => setShowImagePicker(true)}
             onRunBatchAnnotations={() => void handleRunBatchAnnotations()}
             onQuickRefine={(action) => void handleQuickRefine(action)}
+            onCustomSlideEdit={(instruction, scope) =>
+              void handleCustomSlideEdit(instruction, scope)
+            }
             onContinueStream={() => void handleContinueRemaining()}
             onSpeakNotes={handleSpeakNotes}
             onGenerateQaCoach={handleGenerateQaCoach}
