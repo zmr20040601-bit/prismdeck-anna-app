@@ -553,10 +553,27 @@ body,
   animation: pdShowcaseSwap 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes cirPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cir-popover {
+  transform-origin: top left;
+  animation: cirPopoverIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pd-lift,
   .pd-slide-enter,
   .pd-showcase-swap,
+  .cir-popover,
   .pd-logo-animated,
   .pd-logo-facet,
   .pd-logo-beam,

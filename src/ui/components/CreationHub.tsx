@@ -217,6 +217,25 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const prefsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showPrefs) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (prefsRef.current && !prefsRef.current.contains(e.target as Node)) {
+        setShowPrefs(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowPrefs(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showPrefs]);
 
   useEffect(() => {
     if (initialTopic) setTopic(initialTopic);
@@ -581,103 +600,6 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   </div>
                 )}
 
-                {/* Collapsible Clean Labeled Preferences Drawer */}
-                {showPrefs && (
-                  <div
-                    className="mt-3 grid grid-cols-2 gap-3 rounded-2xl border p-3.5 text-[12px] sm:grid-cols-4"
-                    style={{
-                      background: "var(--surface-0)",
-                      borderColor: "var(--border-subtle)",
-                    }}
-                  >
-                    <label className="flex flex-col gap-1">
-                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
-                        {t.slideCount}
-                      </span>
-                      <select
-                        value={slideCount}
-                        onChange={(e) => setSlideCount(Number(e.target.value))}
-                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
-                        style={{
-                          background: "var(--surface-1)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                        aria-label={t.slideCount}
-                      >
-                        {[5, 6, 8, 10, 12].map((n) => (
-                          <option key={n} value={n}>
-                            {n} {t.slidesUnit}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="flex flex-col gap-1">
-                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
-                        {t.scenario}
-                      </span>
-                      <select
-                        value={scenario}
-                        onChange={(e) => setScenario(e.target.value as ScenarioType)}
-                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
-                        style={{
-                          background: "var(--surface-1)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                        aria-label={t.scenario}
-                      >
-                        {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="flex flex-col gap-1">
-                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
-                        {t.density}
-                      </span>
-                      <select
-                        value={density}
-                        onChange={(e) => setDensity(e.target.value as DensityMode)}
-                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
-                        style={{
-                          background: "var(--surface-1)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                        aria-label={t.density}
-                      >
-                        {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="flex flex-col gap-1">
-                      <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
-                        {t.language}
-                      </span>
-                      <select
-                        value={language}
-                        onChange={(e) => setLanguage(e.target.value as DeckLanguage)}
-                        className="cursor-pointer rounded-xl border px-2.5 py-1.5 text-[12.5px] font-medium outline-none"
-                        style={{
-                          background: "var(--surface-1)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                        aria-label={t.language}
-                      >
-                        <option value="auto">{isEn ? "Auto" : "跟随主题"}</option>
-                        <option value="zh-CN">中文</option>
-                        <option value="en">English</option>
-                      </select>
-                    </label>
-                  </div>
-                )}
-
                 {/* Calm Primary Action Bar */}
                 <div
                   className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t pt-3.5"
@@ -710,20 +632,145 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       </button>
                     </div>
 
-                    {/* Clear Preferences Summary Pill */}
-                    <button
-                      type="button"
-                      onClick={() => setShowPrefs((v) => !v)}
-                      className="cir-btn-ghost"
-                      style={
-                        showPrefs
-                          ? { borderColor: "var(--signal)", color: "var(--signal)" }
-                          : undefined
-                      }
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      <span>{prefSummary}</span>
-                    </button>
+                    {/* Floating Zero-Layout-Shift Preferences Popover */}
+                    <div ref={prefsRef} className="relative">
+                      <button
+                        type="button"
+                        aria-expanded={showPrefs}
+                        aria-haspopup="dialog"
+                        onClick={() => setShowPrefs((v) => !v)}
+                        className="cir-btn-ghost"
+                        style={
+                          showPrefs
+                            ? {
+                                borderColor: "var(--signal)",
+                                color: "var(--signal)",
+                                boxShadow: "0 0 0 3px var(--signal-ring)",
+                              }
+                            : undefined
+                        }
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>{prefSummary}</span>
+                      </button>
+
+                      {showPrefs && (
+                        <div
+                          role="dialog"
+                          aria-label={isEn ? "Deck Preferences" : "生成偏好设置"}
+                          className="cir-popover absolute left-0 top-[calc(100%+10px)] z-40 w-[348px] max-w-[calc(100vw-3rem)] rounded-[20px] border p-4 text-left"
+                          style={{
+                            background: "var(--surface-1)",
+                            borderColor: "var(--border-subtle)",
+                            boxShadow: "var(--shadow-composer)",
+                          }}
+                        >
+                          <div className="space-y-3.5 text-[12px]">
+                            {/* Slide count pills */}
+                            <div>
+                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                {t.slideCount}
+                              </div>
+                              <div className="cir-tabs w-full" role="tablist" aria-label={t.slideCount}>
+                                {[5, 6, 8, 10, 12].map((n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={slideCount === n}
+                                    data-active={slideCount === n}
+                                    onClick={() => setSlideCount(n)}
+                                    className="cir-tab flex-1"
+                                    style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                  >
+                                    {n} {t.slidesUnit}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Scenario pills */}
+                            <div>
+                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                {t.scenario}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => {
+                                  const active = scenario === k;
+                                  return (
+                                    <button
+                                      key={k}
+                                      type="button"
+                                      onClick={() => setScenario(k as ScenarioType)}
+                                      className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
+                                      style={{
+                                        background: active ? "var(--brand)" : "var(--surface-0)",
+                                        borderColor: active ? "var(--brand)" : "var(--border-subtle)",
+                                        color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
+                                      }}
+                                    >
+                                      {v}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Density segmented control */}
+                            <div>
+                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                {t.density}
+                              </div>
+                              <div className="cir-tabs w-full" role="tablist" aria-label={t.density}>
+                                {Object.entries(DENSITY_LABELS[locale]).map(([k, v]) => (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={density === k}
+                                    data-active={density === k}
+                                    onClick={() => setDensity(k as DensityMode)}
+                                    className="cir-tab flex-1"
+                                    style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                  >
+                                    {v}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Output language segmented control */}
+                            <div>
+                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
+                                {t.language}
+                              </div>
+                              <div className="cir-tabs w-full" role="tablist" aria-label={t.language}>
+                                {(
+                                  [
+                                    ["auto", isEn ? "Auto" : "跟随主题"],
+                                    ["zh-CN", "中文"],
+                                    ["en", "English"],
+                                  ] as const
+                                ).map(([k, v]) => (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={language === k}
+                                    data-active={language === k}
+                                    onClick={() => setLanguage(k)}
+                                    className="cir-tab flex-1"
+                                    style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                  >
+                                    {v}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     {/* Self-explanatory File Attach Pill */}
                     <button

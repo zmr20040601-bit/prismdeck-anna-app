@@ -458,11 +458,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             </button>
             {showExportMenu && (
               <div
-                className="absolute right-0 top-10 z-40 w-60 overflow-hidden rounded-2xl border p-1.5 text-xs shadow-xl"
+                className="cir-popover absolute right-0 top-10 z-40 w-60 overflow-hidden rounded-2xl border p-1.5 text-xs shadow-xl"
                 style={{
                   background: "var(--surface-1)",
                   borderColor: "var(--border-subtle)",
                   boxShadow: "var(--shadow-composer)",
+                  transformOrigin: "top right",
                 }}
               >
                 <button
@@ -520,11 +521,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         {/* Unified Health & Usage Popover */}
         {showStatusPopover && (
           <div
-            className="absolute right-4 top-13 z-40 w-80 rounded-2xl border p-4 text-xs"
+            className="cir-popover absolute right-4 top-13 z-40 w-80 rounded-2xl border p-4 text-xs"
             style={{
               background: "var(--surface-1)",
               borderColor: "var(--border-subtle)",
               boxShadow: "var(--shadow-composer)",
+              transformOrigin: "top right",
             }}
           >
             <div className="mb-3 flex items-center justify-between">
