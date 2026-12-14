@@ -81,7 +81,7 @@ function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
       displayName,
       estimatedCu: Number(pricing.cuByResolution?.["0.5K"] ?? 12),
       sizeInput: "aspect_ratio",
-      defaultParams: { aspect_ratio: "16:9", params: { resolution: "0.5K" } },
+      defaultParams: { aspect_ratio: "16:9", params: { resolution: "0.5K", output_format: "png" } },
     };
   }
   return {
@@ -201,12 +201,27 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
             thinking: false,
           }),
         );
+        const text = String(res.content?.text ?? "");
+        const outputTokens = Number(res.usage?.outputTokens ?? 0);
+        const reasoningTokens = Number(res.usage?.reasoningTokens ?? 0);
+        const visibleTokens = outputTokens - reasoningTokens;
+        if (
+          res.stopReason === "maxTokens" &&
+          res._meta?.thinking?.effective?.reason === "mandatory" &&
+          visibleTokens <= 0 &&
+          !text.trim()
+        ) {
+          throw new HostApiError(
+            "thinking_budget_exhausted",
+            "Mandatory reasoning model spent all output tokens on hidden thinking; retry with a larger maxTokens or switch default LLM model in Anna settings.",
+          );
+        }
         return {
-          text: String(res.content?.text ?? ""),
+          text,
           model: String(res.model ?? "anna-llm"),
           stopReason: String(res.stopReason ?? "endTurn"),
           inputTokens: Number(res.usage?.inputTokens ?? 0),
-          outputTokens: Number(res.usage?.outputTokens ?? 0),
+          outputTokens,
           quotaConsumed: Number(res._meta?.quotaConsumed ?? 0),
         };
       } catch (err) {

@@ -30,7 +30,19 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
         // Graceful fallback to in-window theater mode if fullscreen blocked
       });
     }
+    let wakeSentinel: { release?: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+    };
+    nav.wakeLock
+      ?.request("screen")
+      .then((s) => {
+        wakeSentinel = s;
+      })
+      .catch(() => {});
+
     return () => {
+      wakeSentinel?.release?.().catch(() => {});
       if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
         document.exitFullscreen().catch(() => {});
       }

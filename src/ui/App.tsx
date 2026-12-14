@@ -90,7 +90,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   useEffect(() => {
     const extractPayloadText = (p?: EntryPayload | null): string => {
       if (!p) return "";
-      const raw = p.topic ?? p.notes;
+      const raw = p.topic ?? p.prompt ?? p.notes;
       return typeof raw === "string" ? raw.trim() : "";
     };
 
@@ -176,7 +176,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       const res = await host.llmComplete({
         systemPrompt,
         messages: [{ role: "user", content: userPrompt }],
-        maxTokens: 2048,
+        maxTokens: 3072,
         temperature: 0.4,
       });
       store.recordCu({
@@ -231,11 +231,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         scenario: req.scenario,
       });
 
+      const targetMaxTokens = Math.min(10000, Math.max(3500, outline.slides.length * 750));
       const res = await host.llmStream(
         {
           systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
-          maxTokens: 12000,
+          maxTokens: targetMaxTokens,
           temperature: 0.4,
         },
         (token) => {
@@ -516,8 +517,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     : 0;
   const activeSlide = activeDeck?.slides[clampedActiveIdx];
   const handoffText =
-    typeof (handoffBanner?.topic ?? handoffBanner?.notes) === "string"
-      ? String(handoffBanner?.topic ?? handoffBanner?.notes).trim()
+    typeof (handoffBanner?.topic ?? handoffBanner?.prompt ?? handoffBanner?.notes) === "string"
+      ? String(handoffBanner?.topic ?? handoffBanner?.prompt ?? handoffBanner?.notes).trim()
       : "";
 
   return (

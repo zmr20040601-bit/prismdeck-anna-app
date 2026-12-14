@@ -301,4 +301,37 @@ describe("Final review regression suite (Critical 1-4 & Important 1-7)", () => {
     // Negative bar must have positive height and stay inside SVG viewBox
     expect(html).not.toMatch(/height="-/);
   });
+
+  it("Mandatory reasoning model exhausting maxTokens with 0 visible tokens throws actionable thinking_budget_exhausted error", async () => {
+    const runtime = {
+      theme: "light",
+      locale: "en",
+      entryPayload: null,
+      onThemeChange: () => () => {},
+      onLocaleChange: () => () => {},
+      on: () => () => {},
+      window: { set_title: vi.fn() },
+      llm: {
+        complete: vi.fn(async () => ({
+          role: "assistant",
+          content: { type: "text", text: "" },
+          model: "deepseek-r1",
+          stopReason: "maxTokens",
+          usage: { inputTokens: 200, outputTokens: 2048, reasoningTokens: 2048, totalTokens: 2248 },
+          _meta: { thinking: { effective: { enabled: true, reason: "mandatory" } } },
+        })),
+        stream: vi.fn(),
+        catalog: vi.fn(),
+      },
+      web: {},
+      image: {},
+      storage: {},
+      files: {},
+      share: {},
+    };
+    const host = createAnnaHostAdapter(runtime);
+    await expect(
+      host.llmComplete({ messages: [{ role: "user", content: "hi" }], maxTokens: 2048 }),
+    ).rejects.toThrow(/Mandatory reasoning model/);
+  });
 });

@@ -442,7 +442,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Slide Navigator */}
         <aside
-          className="flex w-52 shrink-0 flex-col border-r"
+          className="flex w-40 shrink-0 flex-col border-r lg:w-52"
           style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
         >
           <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -654,7 +654,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
 
         {/* Right 3-Tab Inspector */}
         <aside
-          className="flex w-80 shrink-0 flex-col border-l"
+          className="flex w-68 shrink-0 flex-col border-l lg:w-80"
           style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
         >
           <div

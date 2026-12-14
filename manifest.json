@@ -3,7 +3,7 @@
   "required_executas": [],
   "optional_executas": [],
   "tags": ["ppt", "slides", "presentation", "ai", "pptx", "deck"],
-  "system_prompt_addendum": "When the user wants to create, edit, refine, or present a slide deck or PPT, open PrismDeck via open_app_view(view='studio', payload={topic: ...}) so they can design, edit, export .pptx, and share online visually in the studio.",
+  "system_prompt_addendum": "When the user asks to create, edit, refine, or present a slide deck or PPT, call open_app_view with this app's numeric app_id (view='studio') and pass { topic, notes } in payload so they can design, edit, export .pptx, and share online visually in PrismDeck.",
   "ui": {
     "bundle": {
       "format": "static-spa",
@@ -15,17 +15,19 @@
         "name": "studio",
         "title": "PrismDeck",
         "default": true,
-        "default_size": { "w": 1280, "h": 820 },
-        "min_size": { "w": 900, "h": 600 },
+        "default_size": { "w": 1240, "h": 780 },
+        "min_size": { "w": 840, "h": 560 },
+        "max_size": { "w": 1920, "h": 1200 },
         "resizable": true,
         "movable": true,
-        "single_instance": true
+        "single_instance": true,
+        "summary_template": "PrismDeck: {topic}"
       }
     ],
     "host_api": {
       "share": true
     },
-    "browser_permissions": ["fullscreen"],
+    "browser_permissions": ["fullscreen", "screen-wake-lock"],
     "csp_overrides": {
       "img-src": ["'self'", "data:", "blob:", "https:"],
       "connect-src": ["'self'", "https:"]

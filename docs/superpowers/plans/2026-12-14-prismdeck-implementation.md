@@ -514,30 +514,30 @@ git commit -m "feat(ui): complete PrismDeck studio workbench, batch diff, presen
 - Create: `README.md` (bilingual architecture, features, CU report, local dev guide)
 - Create: `assets/logo.svg` (crisp PrismDeck app icon) and `assets/screenshots/01..06.png`
 
-- [ ] **Step 1: Authenticate CLI to Staging**
+- [ ] **Step 1: Authenticate CLI & Set Developer Handle on Staging**
 
-Run: `anna-app login --host https://staging.anna.partners && anna-app whoami`
+Run: `anna-app login --host https://staging.anna.partners && anna-app account set-handle <your-handle> && anna-app whoami`
 Expected: Logged-in user + `@handle` displayed.
 
 - [ ] **Step 2: Focused Real-LLM Calibration (Budget ≤ 25 CU)**
 
-Run: `anna-app dev --llm real`
+Run: `anna-app dev --llm real` (or `anna-app dev --storage aps` to verify real APS `files.*` & `share.*` locally)
 Execute 2 focused end-to-end checks: (a) 1-sentence prompt + optional web search → outline → stream deck; (b) cross-slide batch annotation diff. Record exact CU consumed; fix any prompt/schema formatting edge cases.
 
 - [ ] **Step 3: Push Working Draft & Verify Live on Staging (Budget ≤ 30 CU)**
 
-Run: `anna-app apps push`
+Run: `anna-app apps push && anna-app apps sync-meta`
 Install `0.0.0-draft` in browser at `https://staging.anna.partners`, verify:
 1. Full 1-deck generation + persistence across reload (`anna.storage.*`).
-2. 1 economical visual call (`web.image_fetch` or lowest-CU `image.generate`) persisted to APS `files.*`.
+2. 1 economical visual call (`web.image_fetch` or lowest-CU `image.generate`) persisted to APS `files.*` (verifying real staging CSP headers for R2 images!).
 3. Export `.pptx` via `anna.files.download` and verify editable text + native chart + notes in Keynote/PowerPoint/WPS.
 4. Publish public share link via `anna.share.publish` and open it in an incognito browser tab (desktop & mobile viewport).
 
 - [ ] **Step 4: Capture 6 Store Screenshots, Upload Logo, Write `README.md` & Push GitHub Repo (0 CU)**
 
-Update `app.json` / Console Listing tab (logo, tagline, description, 6 screenshots, GitHub homepage URL). Commit and push clean GitHub repository.
+Update `app.json` / Console Listing tab (logo, tagline, description, 6 screenshots, GitHub homepage URL) and run `anna-app apps sync-meta`. Commit and push clean GitHub repository.
 
-- [ ] **Step 5: Final Validation, Cut `v1.0.0` & Submit for Review**
+- [ ] **Step 5: Final Validation, Publish Immutable Version, Submit Review & Release**
 
-Run: `npm run build && anna-app validate --strict && anna-app apps publish --version 1.0.0 && anna-app apps submit-review`
-Expected: `status` transitions to `PENDING_REVIEW` with `v1.0.0` pinned as review candidate; record total CU consumed across all testing (< 60 CU / 1,000 CU).
+Run: `npm run build && anna-app validate --strict && anna-app apps publish && anna-app apps submit-review && anna-app apps status prismdeck`
+Expected: `status` transitions to `PENDING_REVIEW` with newest cut version pinned as review candidate; once admin approves (`APPROVED`), run `anna-app apps release <version>` so status becomes `PUBLISHED`. Record total CU consumed across all testing (< 60 CU / 1,000 CU).
