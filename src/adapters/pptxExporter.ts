@@ -1,0 +1,274 @@
+import PptxGenJS from "pptxgenjs";
+import { computeSlideLayout } from "../domain/layout/engine";
+import type { Deck, SlideImageRef, ThemeConfig } from "../domain/schema/deck";
+import type { HostPort } from "../ports/hostPort";
+
+export interface CorsBlockedSlide {
+  slideIndex: number;
+  url: string;
+}
+
+export type ImageByteResolver = (
+  image: SlideImageRef,
+  slideIndex: number,
+) => Promise<{ dataUri: string; mimeType: string } | null>;
+
+function hexNoHash(hex: string): string {
+  return hex.replace(/^#/, "").toUpperCase();
+}
+
+export function sanitizeFilename(title: string): string {
+  const clean = title
+    .replace(/[\\/:*?"<>|]+/g, "")
+    .replace(/\s+/g, "-")
+    .slice(0, 60)
+    .trim();
+  return `${clean || "prismdeck-presentation"}.pptx`;
+}
+
+export async function exportDeckToPptxBytes(
+  deck: Deck,
+  theme: ThemeConfig,
+  imageResolver: ImageByteResolver,
+): Promise<{
+  bytes: Uint8Array;
+  filename: string;
+  corsBlockedSlides: CorsBlockedSlide[];
+}> {
+  const pptx = new PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE"; // 13.333 x 7.5 in
+  pptx.title = deck.title;
+  pptx.subject = deck.subtitle ?? "Generated with PrismDeck on Anna";
+  pptx.author = "PrismDeck";
+
+  const corsBlockedSlides: CorsBlockedSlide[] = [];
+
+  for (let idx = 0; idx < deck.slides.length; idx++) {
+    const slideAst = deck.slides[idx];
+    const pptSlide = pptx.addSlide();
+    pptSlide.background = { color: hexNoHash(theme.bg) };
+
+    const { boxes } = computeSlideLayout(slideAst, theme, deck.density, idx + 1);
+
+    for (const box of boxes) {
+      if (box.kind === "shape") {
+        const shapeName =
+          box.shape === "roundRect"
+            ? pptx.ShapeType.roundRect
+            : box.shape === "ellipse"
+              ? pptx.ShapeType.ellipse
+              : pptx.ShapeType.rect;
+        pptSlide.addShape(shapeName, {
+          x: box.x,
+          y: box.y,
+          w: box.w,
+          h: Math.max(0.015, box.h),
+          fill: box.fill ? { color: hexNoHash(box.fill) } : undefined,
+          line: box.stroke
+            ? { color: hexNoHash(box.stroke), pt: box.strokeWidthPt ?? 1 }
+            : { type: "none" },
+          rectRadius: box.shape === "roundRect" ? (box.radiusIn ?? 0.1) : undefined,
+        });
+      } else if (box.kind === "text") {
+        const valign =
+          box.valign === "middle"
+            ? "middle"
+            : box.valign === "bottom"
+              ? "bottom"
+              : "top";
+
+        if (box.items && box.items.length > 0) {
+          pptSlide.addText(
+            box.items.map((item) => ({
+              text: item,
+              options: {
+                bullet: true,
+                paraSpaceAfter: 8,
+              },
+            })),
+            {
+              x: box.x,
+              y: box.y,
+              w: box.w,
+              h: box.h,
+              fontSize: box.fontSizePt,
+              bold: box.fontWeight === "bold" || box.fontWeight === "semibold",
+              color: hexNoHash(box.color),
+              fontFace: "Microsoft YaHei",
+              align: box.align ?? "left",
+              valign,
+              margin: 2,
+              wrap: true,
+            },
+          );
+        } else {
+          pptSlide.addText(box.text, {
+            x: box.x,
+            y: box.y,
+            w: box.w,
+            h: box.h,
+            fontSize: box.fontSizePt,
+            bold: box.fontWeight === "bold" || box.fontWeight === "semibold",
+            color: hexNoHash(box.color),
+            fontFace: "Microsoft YaHei",
+            align: box.align ?? "left",
+            valign,
+            margin: 2,
+            wrap: true,
+            charSpacing: box.letterSpacing,
+          });
+        }
+      } else if (box.kind === "chart") {
+        const chartType =
+          box.chart.type === "line"
+            ? pptx.ChartType.line
+            : box.chart.type === "doughnut"
+              ? pptx.ChartType.doughnut
+              : pptx.ChartType.bar;
+
+        const dataSeries =
+          box.chart.type === "doughnut"
+            ? [
+                {
+                  name: box.chart.series[0]?.name ?? "Share",
+                  labels: box.chart.categories,
+                  values: box.chart.series[0]?.values ?? [],
+                },
+              ]
+            : box.chart.series.map((ser) => ({
+                name: ser.name,
+                labels: box.chart.categories,
+                values: ser.values,
+              }));
+
+        pptSlide.addChart(chartType, dataSeries, {
+          x: box.x,
+          y: box.y,
+          w: box.w,
+          h: box.h,
+          showTitle: Boolean(box.chart.title),
+          title: box.chart.title,
+          titleColor: hexNoHash(box.ink),
+          titleFontSize: 13,
+          showLegend: true,
+          legendPos: "t",
+          legendColor: hexNoHash(box.muted),
+          chartColors: box.palette.map(hexNoHash),
+          catAxisLabelColor: hexNoHash(box.muted),
+          valAxisLabelColor: hexNoHash(box.muted),
+          valGridLine: { color: hexNoHash(box.border), style: "dash" },
+          plotArea: { fill: { color: hexNoHash(box.surface) } },
+          showValue: box.chart.type !== "line",
+          dataLabelColor: hexNoHash(box.ink),
+          dataLabelFontSize: 9,
+        });
+      } else if (box.kind === "table") {
+        const rows: PptxGenJS.TableRow[] = [
+          box.table.headers.map((h) => ({
+            text: h,
+            options: {
+              bold: true,
+              fill: { color: hexNoHash(box.headerBg) },
+              color: hexNoHash(box.headerInk),
+              fontSize: box.fontSizePt,
+              fontFace: "Microsoft YaHei",
+              margin: [6, 8, 6, 8],
+            },
+          })),
+          ...box.table.rows.map((r, rIdx) =>
+            r.map((cell, cIdx) => {
+              const isHighlight = cIdx === box.table.highlightCol;
+              const bg = isHighlight
+                ? box.highlightBg
+                : rIdx % 2 === 1
+                  ? box.altRowBg
+                  : box.rowBg;
+              return {
+                text: cell,
+                options: {
+                  bold: isHighlight,
+                  fill: { color: hexNoHash(bg) },
+                  color: hexNoHash(box.ink),
+                  fontSize: box.fontSizePt,
+                  fontFace: "Microsoft YaHei",
+                  margin: [6, 8, 6, 8],
+                },
+              };
+            }),
+          ),
+        ];
+
+        pptSlide.addTable(rows, {
+          x: box.x,
+          y: box.y,
+          w: box.w,
+          border: { pt: 0.75, color: hexNoHash(box.border) },
+          valign: "middle",
+        });
+      } else if (box.kind === "image" && box.image) {
+        try {
+          const resolved = await imageResolver(box.image, idx);
+          if (resolved) {
+            pptSlide.addImage({
+              data: resolved.dataUri,
+              x: box.x,
+              y: box.y,
+              w: box.w,
+              h: box.h,
+              sizing: { type: "cover", w: box.w, h: box.h },
+            });
+          }
+        } catch {
+          if (box.image.url) {
+            corsBlockedSlides.push({ slideIndex: idx, url: box.image.url });
+          }
+        }
+      }
+    }
+
+    // Speaker notes + source provenance
+    const citations = slideAst.citationIds
+      .map((cid) => deck.sources.find((s) => s.id === cid))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+    const notesParts = [
+      slideAst.speakerNotes,
+      citations.length > 0
+        ? "\nSources:\n" +
+          citations
+            .map((c) => `[${c.id}] ${c.title}${c.url ? ` (${c.url})` : ""}: ${c.excerpt}`)
+            .join("\n")
+        : "",
+    ].filter(Boolean);
+    if (notesParts.length > 0) {
+      pptSlide.addNotes(notesParts.join("\n"));
+    }
+  }
+
+  const out = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
+  return {
+    bytes: out,
+    filename: sanitizeFilename(deck.title),
+    corsBlockedSlides,
+  };
+}
+
+export async function saveAndDownloadPptx(
+  host: HostPort,
+  deck: Deck,
+  theme: ThemeConfig,
+  imageResolver: ImageByteResolver,
+): Promise<{ path: string; corsBlockedSlides: CorsBlockedSlide[] }> {
+  const { bytes, filename, corsBlockedSlides } = await exportDeckToPptxBytes(
+    deck,
+    theme,
+    imageResolver,
+  );
+  const apsPath = `exports/${deck.id}/${Date.now()}.pptx`;
+  await host.uploadFileBytes(
+    apsPath,
+    bytes,
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  );
+  await host.downloadFile(apsPath, filename, bytes);
+  return { path: apsPath, corsBlockedSlides };
+}
