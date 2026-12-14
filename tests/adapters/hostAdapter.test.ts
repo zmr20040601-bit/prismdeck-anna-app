@@ -44,7 +44,7 @@ describe("Anna Host API adapter & APS asset durability", () => {
   });
 
   it("generateSlideImage copies result to durable APS files.* and falls back to r2Key on upload failure", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       if (init?.method === "PUT") {
         return new Response(null, { status: 200, headers: { etag: '"e-put"' } });
       }

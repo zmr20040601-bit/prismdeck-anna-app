@@ -172,7 +172,7 @@ export async function exportDeckToPptxBytes(
               color: hexNoHash(box.headerInk),
               fontSize: box.fontSizePt,
               fontFace: "Microsoft YaHei",
-              margin: [6, 8, 6, 8],
+              margin: [6, 8, 6, 8] as [number, number, number, number],
             },
           })),
           ...box.table.rows.map((r, rIdx) =>
@@ -191,7 +191,7 @@ export async function exportDeckToPptxBytes(
                   color: hexNoHash(box.ink),
                   fontSize: box.fontSizePt,
                   fontFace: "Microsoft YaHei",
-                  margin: [6, 8, 6, 8],
+                  margin: [6, 8, 6, 8] as [number, number, number, number],
                 },
               };
             }),
