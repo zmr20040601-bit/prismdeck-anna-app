@@ -37,9 +37,13 @@ function formatSourcesBlock(sources: CitationItem[]): string {
 }
 
 function langDirective(language: DeckLanguage): string {
-  if (language === "zh-CN") return "Write all slide content and speaker notes in natural Simplified Chinese.";
-  if (language === "en") return "Write all slide content and speaker notes in crisp, executive English.";
-  return "Match the primary language of the user's topic/materials (Simplified Chinese or English).";
+  const clean = String(language ?? "auto").trim();
+  if (!clean || clean === "auto") {
+    return "Match the primary language of the user's topic/materials (Simplified Chinese or English).";
+  }
+  if (clean === "zh-CN") return "Write all slide content and speaker notes in natural Simplified Chinese.";
+  if (clean === "en") return "Write all slide content and speaker notes in crisp, executive English.";
+  return `Write all slide content and speaker notes in ${clean}.`;
 }
 
 function densityDirective(density: DensityMode): string {

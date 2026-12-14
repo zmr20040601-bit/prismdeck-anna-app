@@ -203,9 +203,13 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const [topic, setTopic] = useState(initialTopic);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [slideCount, setSlideCount] = useState(8);
+  const [customSlideInput, setCustomSlideInput] = useState("");
   const [scenario, setScenario] = useState<ScenarioType>("executive");
+  const [customScenario, setCustomScenario] = useState("");
   const [density, setDensity] = useState<DensityMode>("presenting");
   const [language, setLanguage] = useState<DeckLanguage>("auto");
+  const [customLanguageMode, setCustomLanguageMode] = useState(false);
+  const [customLanguage, setCustomLanguage] = useState("");
   const [themeId, setThemeId] = useState("swiss-editorial");
   const [themeFilter, setThemeFilter] = useState<"all" | "light" | "dark">("all");
   const [customTheme, setCustomTheme] = useState<ThemeConfig | undefined>(undefined);
@@ -310,15 +314,20 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   const canSubmit = (topic.trim().length > 0 || uploadedSources.length > 0) && !isGenerating;
 
+  const effectiveScenario: ScenarioType = customScenario.trim() || scenario;
+  const effectiveLanguage: DeckLanguage = customLanguageMode
+    ? customLanguage.trim() || "auto"
+    : language;
+
   const submitOutline = () => {
     if (!canSubmit) return;
     onGenerateOutline({
       topic: topic.trim() || uploadedFileNames.join(", "),
-      slideCount,
-      scenario,
+      slideCount: Math.max(2, Math.min(30, Math.round(slideCount) || 8)),
+      scenario: effectiveScenario,
       density,
       aspectRatio,
-      language,
+      language: effectiveLanguage,
       themeId,
       customTheme,
       useWebSearch,
@@ -326,7 +335,17 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     });
   };
 
-  const prefSummary = `${slideCount} ${t.slidesUnit} · ${SCENARIO_LABELS[locale][scenario]} · ${DENSITY_LABELS[locale][density]}`;
+  const scenarioDisplay =
+    SCENARIO_LABELS[locale][effectiveScenario] ?? effectiveScenario;
+  const langSuffix =
+    effectiveLanguage === "auto"
+      ? ""
+      : effectiveLanguage === "zh-CN"
+        ? " · 中文"
+        : effectiveLanguage === "en"
+          ? " · EN"
+          : ` · ${effectiveLanguage}`;
+  const prefSummary = `${slideCount} ${t.slidesUnit} · ${scenarioDisplay} · ${DENSITY_LABELS[locale][density]}${langSuffix}`;
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -658,50 +677,105 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         <div
                           role="dialog"
                           aria-label={isEn ? "Deck Preferences" : "生成偏好设置"}
-                          className="cir-popover absolute left-0 top-[calc(100%+10px)] z-40 w-[348px] max-w-[calc(100vw-3rem)] rounded-[20px] border p-4 text-left"
+                          className="cir-popover absolute left-0 top-[calc(100%+10px)] z-40 w-[372px] max-w-[calc(100vw-3rem)] rounded-[20px] border p-4 text-left"
                           style={{
                             background: "var(--surface-1)",
                             borderColor: "var(--border-subtle)",
                             boxShadow: "var(--shadow-composer)",
                           }}
                         >
-                          <div className="space-y-3.5 text-[12px]">
-                            {/* Slide count pills */}
+                          <div className="space-y-4 text-[12px]">
+                            {/* Slide count: quick pills + custom number */}
                             <div>
-                              <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
-                                {t.slideCount}
+                              <div className="mb-1.5 flex items-center justify-between">
+                                <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                                  {t.slideCount}
+                                </span>
+                                <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                                  {isEn ? "2–30 slides" : "支持自定义 2–30 页"}
+                                </span>
                               </div>
-                              <div className="cir-tabs w-full" role="tablist" aria-label={t.slideCount}>
-                                {[5, 6, 8, 10, 12].map((n) => (
-                                  <button
-                                    key={n}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={slideCount === n}
-                                    data-active={slideCount === n}
-                                    onClick={() => setSlideCount(n)}
-                                    className="cir-tab flex-1"
-                                    style={{ height: 28, padding: "0 6px", fontSize: 12 }}
-                                  >
-                                    {n} {t.slidesUnit}
-                                  </button>
-                                ))}
+                              <div className="flex items-center gap-2">
+                                <div className="cir-tabs flex-1" role="tablist" aria-label={t.slideCount}>
+                                  {[5, 8, 10, 12].map((n) => (
+                                    <button
+                                      key={n}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={slideCount === n && !customSlideInput}
+                                      data-active={slideCount === n && !customSlideInput}
+                                      onClick={() => {
+                                        setSlideCount(n);
+                                        setCustomSlideInput("");
+                                      }}
+                                      className="cir-tab flex-1"
+                                      style={{ height: 28, padding: "0 4px", fontSize: 12 }}
+                                    >
+                                      {n} {t.slidesUnit}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div
+                                  className="cir-input-pill shrink-0"
+                                  style={{
+                                    height: 36,
+                                    width: 92,
+                                    padding: "0 10px",
+                                    borderColor: customSlideInput ? "var(--signal)" : undefined,
+                                    boxShadow: customSlideInput
+                                      ? "0 0 0 3px var(--signal-ring)"
+                                      : undefined,
+                                  }}
+                                >
+                                  <input
+                                    type="number"
+                                    min={2}
+                                    max={30}
+                                    value={customSlideInput}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      setCustomSlideInput(raw);
+                                      const parsed = Number(raw);
+                                      if (Number.isFinite(parsed) && parsed >= 2 && parsed <= 30) {
+                                        setSlideCount(Math.round(parsed));
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      if (!customSlideInput.trim()) return;
+                                      const clamped = Math.max(
+                                        2,
+                                        Math.min(30, Math.round(Number(customSlideInput) || 8)),
+                                      );
+                                      setSlideCount(clamped);
+                                      setCustomSlideInput(String(clamped));
+                                    }}
+                                    placeholder={isEn ? "Custom" : "自定义"}
+                                    aria-label={isEn ? "Custom slide count" : "自定义页数"}
+                                    className="w-full border-0 bg-transparent text-center text-[12px] font-medium outline-none"
+                                  />
+                                  <span className="shrink-0 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                                    {t.slidesUnit}
+                                  </span>
+                                </div>
                               </div>
                             </div>
 
-                            {/* Scenario pills */}
+                            {/* Scenario: preset chips + custom free-text */}
                             <div>
                               <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
                                 {t.scenario}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {Object.entries(SCENARIO_LABELS[locale]).map(([k, v]) => {
-                                  const active = scenario === k;
+                                  const active = !customScenario.trim() && scenario === k;
                                   return (
                                     <button
                                       key={k}
                                       type="button"
-                                      onClick={() => setScenario(k as ScenarioType)}
+                                      onClick={() => {
+                                        setScenario(k as ScenarioType);
+                                        setCustomScenario("");
+                                      }}
                                       className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
                                       style={{
                                         background: active ? "var(--brand)" : "var(--surface-0)",
@@ -713,6 +787,37 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                                     </button>
                                   );
                                 })}
+                              </div>
+                              <div
+                                className="cir-input-pill mt-2 w-full"
+                                style={{
+                                  height: 36,
+                                  padding: "0 12px",
+                                  borderColor: customScenario.trim() ? "var(--signal)" : undefined,
+                                }}
+                              >
+                                <input
+                                  type="text"
+                                  value={customScenario}
+                                  onChange={(e) => setCustomScenario(e.target.value)}
+                                  placeholder={
+                                    isEn
+                                      ? "Or type custom scenario (e.g. Thesis defense, Sales proposal…)"
+                                      : "或自定义场景（如：毕业答辩、客户售前方案、培训课件…）"
+                                  }
+                                  aria-label={isEn ? "Custom scenario" : "自定义使用场景"}
+                                  className="w-full border-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a93a3]"
+                                />
+                                {customScenario && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCustomScenario("")}
+                                    className="cursor-pointer rounded-full p-0.5 opacity-55 hover:opacity-100"
+                                    aria-label="Clear custom scenario"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -739,7 +844,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                               </div>
                             </div>
 
-                            {/* Output language segmented control */}
+                            {/* Output language: preset segmented tabs + custom language */}
                             <div>
                               <div className="mb-1.5 font-medium" style={{ color: "var(--ink-muted)" }}>
                                 {t.language}
@@ -756,16 +861,54 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                                     key={k}
                                     type="button"
                                     role="tab"
-                                    aria-selected={language === k}
-                                    data-active={language === k}
-                                    onClick={() => setLanguage(k)}
+                                    aria-selected={!customLanguageMode && language === k}
+                                    data-active={!customLanguageMode && language === k}
+                                    onClick={() => {
+                                      setCustomLanguageMode(false);
+                                      setLanguage(k);
+                                    }}
                                     className="cir-tab flex-1"
                                     style={{ height: 28, padding: "0 6px", fontSize: 12 }}
                                   >
                                     {v}
                                   </button>
                                 ))}
+                                <button
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={customLanguageMode}
+                                  data-active={customLanguageMode}
+                                  onClick={() => setCustomLanguageMode(true)}
+                                  className="cir-tab flex-1"
+                                  style={{ height: 28, padding: "0 6px", fontSize: 12 }}
+                                >
+                                  {isEn ? "Custom" : "其他语言"}
+                                </button>
                               </div>
+                              {customLanguageMode && (
+                                <div
+                                  className="cir-input-pill mt-2 w-full"
+                                  style={{
+                                    height: 36,
+                                    padding: "0 12px",
+                                    borderColor: customLanguage.trim() ? "var(--signal)" : undefined,
+                                  }}
+                                >
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={customLanguage}
+                                    onChange={(e) => setCustomLanguage(e.target.value)}
+                                    placeholder={
+                                      isEn
+                                        ? "e.g. Japanese, Bilingual EN/ZH, Français…"
+                                        : "输入目标语言（如：日语、中英双语、法语…）"
+                                    }
+                                    aria-label={isEn ? "Custom language" : "自定义文稿语言"}
+                                    className="w-full border-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a93a3]"
+                                  />
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>

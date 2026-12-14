@@ -32,9 +32,10 @@ export type ScenarioType =
   | "pitch"
   | "academic"
   | "review"
-  | "general";
+  | "general"
+  | (string & {});
 
-export type DeckLanguage = "auto" | "zh-CN" | "en";
+export type DeckLanguage = "auto" | "zh-CN" | "en" | (string & {});
 
 export interface SlideImageRef {
   source: "aps" | "url" | "ai" | "web";

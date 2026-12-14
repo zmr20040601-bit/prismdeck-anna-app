@@ -69,6 +69,18 @@ describe("AI prompts, resilient NDJSON stream parser & batch diff engine", () =>
     expect(outlineP.userPrompt).toContain("PRISMDECK_OUTLINE");
     expect(outlineP.userPrompt).toContain("[S1]");
 
+    const customP = buildOutlinePrompt({
+      topic: "毕业论文答辩",
+      slideCount: 15,
+      scenario: "硕士毕业答辩",
+      density: "reading",
+      language: "中英双语",
+      sources: [],
+    });
+    expect(customP.userPrompt).toContain("Target Slides: 15");
+    expect(customP.userPrompt).toContain("Scenario: 硕士毕业答辩");
+    expect(customP.systemPrompt).toContain("中英双语");
+
     const streamP = buildDeckStreamPrompt(
       {
         title: deck.title,
