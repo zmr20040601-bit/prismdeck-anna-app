@@ -213,7 +213,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     <div className="flex h-full overflow-hidden">
       {/* Left Navigation Sidebar */}
       <aside
-        className="flex w-56 shrink-0 flex-col border-r"
+        className="flex w-48 shrink-0 flex-col border-r xl:w-56"
         style={{ background: "var(--sidebar-bg)", borderColor: "var(--border-subtle)" }}
       >
         <div className="flex items-center gap-2.5 px-4 py-4">
@@ -390,9 +390,9 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       />
 
       {/* Right Main Workspace */}
-      <main className="flex-1 overflow-y-auto">
+      <main className="min-w-0 flex-1 overflow-y-auto">
         {navView === "create" && (
-          <div className="mx-auto flex max-w-5xl flex-col gap-9 px-7 py-8">
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-7">
             {/* Centered Studio Heading */}
             <div className="flex flex-col items-center text-center">
               <div className="mb-3 flex items-center gap-2">
@@ -412,7 +412,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
             </div>
 
             {/* Command Composer + Side Quick Actions */}
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1fr_228px]">
+            <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_220px]">
               {/* Primary Composer */}
               <div
                 onDragOver={(e) => e.preventDefault()}
@@ -605,7 +605,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
               </div>
 
               {/* Right Quick-Action Pair */}
-              <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-3 xl:flex xl:flex-col">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
