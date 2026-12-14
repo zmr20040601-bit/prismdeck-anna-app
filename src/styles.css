@@ -19,6 +19,7 @@
   --signal-soft: #eef5ff;
   --signal-ring: rgba(46, 125, 239, 0.24);
   --brand-soft: #eef5ff;
+  --hover-tint: rgba(14, 17, 22, 0.045);
   --danger: #dc2626;
   --warn: #d97706;
   --ok: #059669;
@@ -46,6 +47,7 @@
   --signal-soft: rgba(76, 145, 255, 0.16);
   --signal-ring: rgba(76, 145, 255, 0.3);
   --brand-soft: rgba(76, 145, 255, 0.16);
+  --hover-tint: rgba(255, 255, 255, 0.08);
   --danger: #f87171;
   --warn: #fbbf24;
   --ok: #34d399;
@@ -569,46 +571,8 @@ body,
   animation: cirPopoverIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Floating Vertical Pill Icon Dock (Cirrus Signature) */
-.cir-dock {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 6px;
-  border-radius: 999px;
-  background: var(--surface-1);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 1px 2px rgba(14, 17, 22, 0.04), 0 18px 36px -18px rgba(14, 17, 22, 0.16);
-}
-
-.cir-dock__item {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink-muted);
-  cursor: pointer;
-  transition:
-    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.cir-dock__item:hover {
-  color: var(--ink-primary);
-  background: var(--surface-2);
-}
-
-.cir-dock__item[data-active="true"] {
-  background: var(--brand);
-  color: var(--brand-fg);
-  box-shadow: 0 8px 18px -10px rgba(14, 17, 22, 0.52);
+.cir-hover-row:hover {
+  background: var(--hover-tint);
 }
 
 /* Tactile Scrubbing Timeline Slider */

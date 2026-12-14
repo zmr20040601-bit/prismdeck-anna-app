@@ -251,7 +251,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             letterSpacing: box.letterSpacing ? `${box.letterSpacing}px` : undefined,
           }}
           className={`flex flex-col overflow-hidden ${
-            canEdit ? "cursor-text rounded transition hover:outline hover:outline-1 hover:outline-blue-400/70" : ""
+            canEdit
+              ? "cursor-text rounded-md transition hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#2e7def]/75 hover:bg-[#2e7def]/[0.04]"
+              : ""
           }`}
         >
           {box.items ? (

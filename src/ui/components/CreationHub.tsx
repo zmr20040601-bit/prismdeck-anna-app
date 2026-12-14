@@ -3,8 +3,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
-  FolderOpen,
-  Image as ImageIcon,
   Layers,
   Maximize2,
   Mic,
@@ -13,7 +11,6 @@ import {
   Pause,
   PenTool,
   Play,
-  Plus,
   RectangleHorizontal,
   RectangleVertical,
   Search,
@@ -229,6 +226,18 @@ const ShowcaseGridCard: React.FC<{
             <Maximize2 className="h-3 w-3" />
             <span>{isEn ? "Preview" : "预览"}</span>
           </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-[#0e1116]/92 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm transition hover:bg-[#0e1116]"
+            title={isEn ? "Open directly in Studio" : "直接打开编辑"}
+          >
+            <span>{isEn ? "Edit" : "编辑"}</span>
+            <CirArrowUpRight className="h-3 w-3" />
+          </button>
         </div>
       </div>
 
@@ -271,7 +280,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const t = getStrings(locale);
   const isEn = locale === "en";
 
-  const [navView, setNavView] = useState<"create" | "templates" | "decks" | "assets">("create");
+  const [navView, setNavView] = useState<"create" | "templates" | "decks">("create");
   const [topic, setTopic] = useState(initialTopic);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [slideCount, setSlideCount] = useState(8);
@@ -315,6 +324,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const [uploadedSources, setUploadedSources] = useState<CitationItem[]>([]);
   const [uploadedFileNames, setUploadedFileNames] = useState<string[]>([]);
   const [parseWarning, setParseWarning] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -698,6 +708,8 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   };
 
   const scenarioDisplay = SCENARIO_LABELS[locale][effectiveScenario] ?? effectiveScenario;
+  const densitySuffix =
+    density === "presenting" ? "" : ` · ${DENSITY_LABELS[locale][density]}`;
   const langSuffix =
     effectiveLanguage === "auto"
       ? ""
@@ -706,7 +718,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         : effectiveLanguage === "en"
           ? " · EN"
           : ` · ${effectiveLanguage}`;
-  const prefSummary = `${slideCount} ${t.slidesUnit} · ${scenarioDisplay} · ${DENSITY_LABELS[locale][density]}${langSuffix}`;
+  const prefSummary = `${slideCount}${isEn ? "p" : "页"} · ${scenarioDisplay}${densitySuffix}${langSuffix}`;
 
   const categoryOptions: Array<{ id: "all" | ThemeCategory; label: string }> = [
     { id: "all", label: isEn ? "All" : "全部" },
@@ -741,14 +753,13 @@ export const CreationHub: React.FC<CreationHubProps> = ({
           </div>
         </button>
 
-        {/* Center Cirrus Segmented Navigation */}
+        {/* Center Cirrus Segmented Navigation (3 clean, non-overlapping destinations) */}
         <nav className="cir-tabs" role="tablist" aria-label="Workspace Views">
           {(
             [
               ["create", isEn ? "Studio" : "创作台", 0],
-              ["templates", isEn ? "Templates" : "模板与风格", 0],
+              ["templates", isEn ? "Templates & Styles" : "模板广场", 0],
               ["decks", isEn ? "My Decks" : "我的作品", recentDecks.length],
-              ["assets", isEn ? "Sources" : "素材库", uploadedSources.length],
             ] as const
           ).map(([id, label, count]) => (
             <button
@@ -779,8 +790,19 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
         {/* Right Utility Pill Group */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onCreateBlank(aspectRatio, themeId)}
+            className="cir-btn-ghost hidden sm:inline-flex"
+            style={{ height: 32, padding: "0 12px", fontSize: 12 }}
+            title={isEn ? "Start editing from a blank slide" : "跳过 AI，从空白画布手动制作"}
+          >
+            <PenTool className="h-3.5 w-3.5" />
+            <span>{isEn ? "Blank Canvas" : "空白画布"}</span>
+          </button>
+
           <div
-            className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium sm:inline-flex"
+            className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium md:inline-flex"
             style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
             title={`${t.cuSpent}: ${totalSessionCu} CU`}
           >
@@ -835,90 +857,10 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         }}
       />
 
-      {/* Workspace Body: Floating Cirrus Icon Dock + Open Canvas */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Signature Floating Vertical Pill Dock */}
-        <div className="hidden shrink-0 flex-col items-center justify-center pl-4 pr-1 sm:flex">
-          <div className="cir-dock" aria-label="Quick Actions">
-            <button
-              type="button"
-              data-active={navView === "create"}
-              onClick={() => setNavView("create")}
-              className="cir-dock__item"
-              title={isEn ? "New Deck" : "新建演示"}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-active={voiceState === "recording"}
-              onClick={() => {
-                setNavView("create");
-                void toggleVoiceDictation();
-              }}
-              className="cir-dock__item"
-              style={
-                voiceState === "recording"
-                  ? { background: "var(--danger)", color: "#ffffff" }
-                  : undefined
-              }
-              title={isEn ? "Voice Dictation" : "语音口述主题"}
-            >
-              <Mic className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setNavView("create");
-                fileInputRef.current?.click();
-              }}
-              className="cir-dock__item"
-              title={isEn ? "Import PPT / Docs" : "导入 PPT / 文档"}
-            >
-              <Upload className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onCreateBlank(aspectRatio, themeId)}
-              className="cir-dock__item"
-              title={isEn ? "Blank Canvas" : "空白画布"}
-            >
-              <PenTool className="h-4 w-4" />
-            </button>
-            <div className="my-0.5 h-[1px] w-5" style={{ background: "var(--border-subtle)" }} />
-            <button
-              type="button"
-              data-active={navView === "templates"}
-              onClick={() => setNavView("templates")}
-              className="cir-dock__item"
-              title={isEn ? "Templates & Styles" : "模板与风格广场"}
-            >
-              <Layers className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-active={navView === "decks"}
-              onClick={() => setNavView("decks")}
-              className="cir-dock__item"
-              title={isEn ? "My Decks" : "我的作品"}
-            >
-              <FolderOpen className="h-4 w-4" />
-              {recentDecks.length > 0 && (
-                <span
-                  className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
-                  style={{ background: "var(--signal)" }}
-                >
-                  {recentDecks.length}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Main Scrollable Content */}
-        <main className="min-w-0 flex-1 overflow-y-auto">
+      {/* Clean Open Workspace Canvas (Zero duplicate sidebar/dock) */}
+      <main className="min-h-0 flex-1 overflow-y-auto">
           {navView === "create" && (
-            <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-10 px-5 py-7 sm:px-7">
+            <div className="mx-auto flex w-full max-w-[1140px] flex-col gap-9 px-6 py-7 sm:px-8">
               {/* Asymmetric 2-Column Editorial Studio Hero */}
               <section className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.18fr_0.82fr]">
                 {/* LEFT COLUMN: Editorial Headline + Command Composer + Voice + Options */}
@@ -957,21 +899,52 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                     </p>
                   </div>
 
-                  {/* Flagship Command Composer */}
+                  {/* Flagship Command Composer with Live Drag-Over Feedback */}
                   <div
-                    onDragOver={(e) => e.preventDefault()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!isDraggingFile) setIsDraggingFile(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        setIsDraggingFile(false);
+                      }
+                    }}
                     onDrop={(e) => {
                       e.preventDefault();
+                      setIsDraggingFile(false);
                       void handleFiles(e.dataTransfer.files);
                     }}
-                    className="flex flex-col rounded-[22px] border p-4 sm:p-5"
+                    className="relative flex flex-col rounded-[22px] border p-4 transition-all sm:p-5"
                     style={{
                       background: "var(--surface-1)",
-                      borderColor:
-                        voiceState === "recording" ? "var(--danger)" : "var(--border-subtle)",
-                      boxShadow: "var(--shadow-composer)",
+                      borderColor: isDraggingFile
+                        ? "var(--signal)"
+                        : voiceState === "recording"
+                          ? "var(--danger)"
+                          : "var(--border-subtle)",
+                      boxShadow: isDraggingFile
+                        ? "0 0 0 3px var(--signal-ring), var(--shadow-composer)"
+                        : "var(--shadow-composer)",
                     }}
                   >
+                    {isDraggingFile && (
+                      <div
+                        className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-1.5 rounded-[16px] border-2 border-dashed backdrop-blur-[2px]"
+                        style={{
+                          background: "var(--signal-soft)",
+                          borderColor: "var(--signal)",
+                          color: "var(--signal)",
+                        }}
+                      >
+                        <Upload className="h-5 w-5" />
+                        <span className="text-[13px] font-semibold">
+                          {isEn
+                            ? "Drop .pptx, .docx, .pdf, .csv or .md to attach"
+                            : "松开即可导入参考文档（旧 .pptx 自动提取品牌配色）"}
+                        </span>
+                      </div>
+                    )}
                     <textarea
                       ref={textareaRef}
                       rows={4}
@@ -1108,7 +1081,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                             }}
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                            <span className="max-w-[144px] truncate">{prefSummary}</span>
+                            <span className="max-w-[164px] truncate">{prefSummary}</span>
                           </button>
 
                           {showPrefs && (
@@ -1411,7 +1384,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Tactile Web Search Toggle + Quick Prompt Chips */}
+                  {/* Tactile Web Search Toggle + Direct Old-PPT Import Entry (Zero duplicate template chips) */}
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <button
                       type="button"
@@ -1442,33 +1415,15 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       </span>
                     </button>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(isEn
-                        ? [
-                            { label: "Q3 Review", id: "executive-review" as ShowcaseId },
-                            { label: "Pitch Deck", id: "startup-pitch" as ShowcaseId },
-                            { label: "Course Deck", id: "course-lecture" as ShowcaseId },
-                          ]
-                        : [
-                            { label: "季度复盘", id: "executive-review" as ShowcaseId },
-                            { label: "融资路演", id: "startup-pitch" as ShowcaseId },
-                            { label: "专题教学", id: "course-lecture" as ShowcaseId },
-                          ]
-                      ).map((chip) => {
-                        const meta = SHOWCASE_ITEMS.find((s) => s.id === chip.id)!;
-                        return (
-                          <button
-                            key={chip.id}
-                            type="button"
-                            onClick={() => applyTemplateToComposer(meta)}
-                            className="cir-btn-ghost"
-                            style={{ height: 30, padding: "0 11px", fontSize: 12 }}
-                          >
-                            {chip.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="cir-btn-ghost"
+                      style={{ height: 36 }}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{isEn ? "Import .pptx / Report" : "导入旧 PPT / 文档翻新"}</span>
+                    </button>
                   </div>
 
                   {(voiceNotice || parseWarning || errorMessage) && (
@@ -1491,27 +1446,25 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   style={{ borderRadius: 22, boxShadow: "var(--shadow-composer)" }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ background: stageTheme.accent }}
-                        />
-                        <span className="truncate">
-                          {isEn ? activeStageEntry.item.labelEn : activeStageEntry.item.labelZh}
-                        </span>
-                        <span style={{ color: "var(--border-strong)" }}>·</span>
-                        <span className="truncate font-normal" style={{ color: "var(--ink-muted)" }}>
-                          {isEn ? stageTheme.name : stageTheme.nameZh}
-                        </span>
-                      </div>
+                    <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ background: stageTheme.accent }}
+                      />
+                      <span className="truncate">
+                        {isEn ? activeStageEntry.item.labelEn : activeStageEntry.item.labelZh}
+                      </span>
+                      <span style={{ color: "var(--border-strong)" }}>·</span>
+                      <span className="truncate font-normal" style={{ color: "var(--ink-muted)" }}>
+                        {isEn ? stageTheme.name : stageTheme.nameZh}
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setStageAutoPlay((v) => !v)}
-                        className="cursor-pointer rounded-full p-1.5 transition hover:bg-black/[0.05]"
+                        className="cir-hover-row cursor-pointer rounded-full p-1.5 transition"
                         style={{ color: "var(--ink-muted)" }}
                         title={stageAutoPlay ? (isEn ? "Pause preview" : "暂停轮播") : isEn ? "Play preview" : "自动轮播"}
                       >
@@ -1523,7 +1476,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                           setLightboxId(activeStageEntry.item.id);
                           setLightboxSlideIdx(safeStageIdx);
                         }}
-                        className="cursor-pointer rounded-full p-1.5 transition hover:bg-black/[0.05]"
+                        className="cir-hover-row cursor-pointer rounded-full p-1.5 transition"
                         style={{ color: "var(--ink-muted)" }}
                         title={isEn ? "Expand preview" : "放大预览"}
                       >
@@ -1616,17 +1569,17 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                 </div>
               </section>
 
-              {/* Curated Multi-Slide Starter Templates (8 Templates) */}
+              {/* Focused 1-Row Starter Templates Preview (Full 8 live in Templates tab) */}
               <section>
                 <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 className="m-0 text-[16px] font-semibold tracking-tight">
-                      {isEn ? "Starter Templates & Showcases" : "场景模板与实战参考"}
+                      {isEn ? "Featured Starter Decks" : "精选场景模板"}
                     </h2>
                     <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
                       {isEn
-                        ? "Hover any card to sync with the Live Stage above, or click Preview to scrub every slide."
-                        : "悬停卡片可在上方实时预览，点击「预览」可大图拖动翻页，点击标题直接打开编辑。"}
+                        ? "Hover to preview in the stage above, or open directly to customize."
+                        : "悬停可在上方实时预览，点击「预览」可大图翻页，点击「编辑」直接上手改稿。"}
                     </p>
                   </div>
                   <button
@@ -1635,13 +1588,13 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                     className="cir-btn-ghost"
                     style={{ height: 32 }}
                   >
-                    <span>{isEn ? "Browse All 16 Styles" : "浏览全部 16 套风格"}</span>
+                    <span>{isEn ? "All 8 Templates & 16 Styles" : "浏览全部 8 套模板与 16 套风格"}</span>
                     <CirArrowUpRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-                  {showcasePreviews.slice(0, 8).map(({ item, deck, theme }, cardIndex) => (
+                  {showcasePreviews.slice(0, 4).map(({ item, deck, theme }, cardIndex) => (
                     <ShowcaseGridCard
                       key={item.id}
                       item={item}
@@ -1666,96 +1619,56 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                 </div>
               </section>
 
-              {/* Curated 16 Visual Styles Gallery with Multi-Dimensional Cirrus Filter + Search */}
+              {/* Focused Visual Styles Picker (8 curated on Studio; full 16 + search in Templates tab) */}
               <section className="pb-6">
-                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="m-0 text-[16px] font-semibold tracking-tight">
-                      {isEn ? "Visual Style Library (16 Curated Themes)" : "精选视觉风格库（16 套高对比配色）"}
+                      {isEn ? "Visual Styles" : "选择演示风格"}
                     </h2>
                     <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
                       {isEn
-                        ? "Click any style to preview it live in the stage above, or extract colors from your own logo."
-                        : "点击任意风格立即同步上方实时预览画布，也支持上传企业 Logo 自动生成专属主题。"}
+                        ? "Click any style to see it live on the preview stage above."
+                        : "点击任意风格立刻在上方预览画布中生效，也可上传企业 Logo 提取品牌色。"}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* Exact Cirrus Pill Search Bar with ⌘K */}
-                    <label className="cir-input-pill w-56" style={{ height: 36 }}>
-                      <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--ink-muted)" }} />
-                      <input
-                        ref={searchInputRef}
-                        type="search"
-                        value={styleQuery}
-                        onChange={(e) => setStyleQuery(e.target.value)}
-                        placeholder={isEn ? "Search style, industry…" : "搜风格、行业、色系…"}
-                        aria-label={isEn ? "Search visual styles" : "搜索视觉风格"}
-                        className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-[#8a93a3]"
-                      />
-                      <kbd className="cir-kbd">⌘ K</kbd>
-                    </label>
-
+                    <div className="cir-tabs" role="tablist" aria-label="Theme Polarity">
+                      {(
+                        [
+                          ["all", isEn ? "All" : "全部"],
+                          ["light", isEn ? "Light" : "浅色"],
+                          ["dark", isEn ? "Dark" : "深色"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          role="tab"
+                          aria-selected={themeFilter === key}
+                          data-active={themeFilter === key}
+                          onClick={() => setThemeFilter(key)}
+                          className="cir-tab"
+                          style={{ height: 26, padding: "0 11px", fontSize: 12 }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       type="button"
                       onClick={() => logoInputRef.current?.click()}
                       className="cir-btn-ghost"
-                      style={{ height: 36 }}
+                      style={{ height: 34 }}
                     >
                       <span>{isEn ? "+ Match Logo" : "+ 上传 Logo 取色"}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Clean Pill Filter Row */}
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {categoryOptions.map((cat) => {
-                      const active = categoryFilter === cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => setCategoryFilter(cat.id)}
-                          className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
-                          style={{
-                            background: active ? "var(--brand)" : "var(--surface-1)",
-                            borderColor: active ? "var(--brand)" : "var(--border-subtle)",
-                            color: active ? "var(--brand-fg)" : "var(--ink-secondary)",
-                          }}
-                        >
-                          {cat.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="cir-tabs" role="tablist" aria-label="Theme Polarity">
-                    {(
-                      [
-                        ["all", isEn ? "All" : "全部"],
-                        ["light", isEn ? "Light" : "浅色"],
-                        ["dark", isEn ? "Dark" : "深色"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={themeFilter === key}
-                        data-active={themeFilter === key}
-                        onClick={() => setThemeFilter(key)}
-                        className="cir-tab"
-                        style={{ height: 26, padding: "0 11px", fontSize: 12 }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
                 <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-                  {filteredThemes.map((th) => (
+                  {filteredThemes.slice(0, 8).map((th) => (
                     <ThemePosterCard
                       key={th.id}
                       theme={th}
@@ -1968,7 +1881,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                             e.stopPropagation();
                             onDeleteDeck(item.id);
                           }}
-                          className="cursor-pointer rounded-full p-1.5 hover:bg-black/5 hover:text-red-500"
+                          className="cir-hover-row cursor-pointer rounded-full p-1.5 hover:text-red-500"
                           title={isEn ? "Delete deck" : "删除文稿"}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1980,61 +1893,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
               )}
             </div>
           )}
-
-          {/* Source Library View */}
-          {navView === "assets" && (
-            <div className="mx-auto max-w-5xl px-8 py-8">
-              <div className="mb-6 flex items-center justify-between">
-                <div>
-                  <h1 className="m-0 text-xl font-semibold tracking-tight">
-                    {isEn ? "Uploaded Source Library" : "我的参考素材库"}
-                  </h1>
-                  <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? "Uploaded documents are indexed locally and cited automatically on slides."
-                      : "导入的文档会自动整理为结构化素材，并在生成幻灯片时标注出处。"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="cir-btn cir-btn-sm"
-                >
-                  <span>{isEn ? "Upload Files" : "导入参考文档"}</span>
-                  <CirArrowUpRight />
-                </button>
-              </div>
-              {uploadedSources.length === 0 ? (
-                <div
-                  className="cir-card p-12 text-center text-[13px]"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  <ImageIcon className="mx-auto mb-3 h-7 w-7 opacity-40" />
-                  {isEn
-                    ? "Upload .pptx, .docx, .csv, .md, or .pdf files to extract reference content and brand colors."
-                    : "上传 .pptx、.docx、.csv、.md 或 .pdf 文件，即可自动提取文档要点与品牌配色。"}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {uploadedSources.map((src) => (
-                    <div key={src.id} className="cir-card p-4 text-[13px]">
-                      <div className="font-semibold" style={{ color: "var(--signal)" }}>
-                        [{src.id}] {src.title}
-                      </div>
-                      <p
-                        className="mt-1 mb-0 leading-relaxed"
-                        style={{ color: "var(--ink-secondary)" }}
-                      >
-                        {src.excerpt}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </main>
-      </div>
+      </main>
 
       {/* Scrubbable Full-Size Showcase Preview Lightbox */}
       {lightboxEntry && (
