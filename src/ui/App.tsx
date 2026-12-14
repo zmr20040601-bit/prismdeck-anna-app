@@ -1,11 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { createDemoDeck } from "../domain/demo/demoDeck";
 import {
+  applyAcceptedDiffs,
+  computeSlideDiffs,
+  type SlideDiff,
+} from "../domain/diff/diff";
+import {
+  buildBatchRevisionPrompt,
   buildContinuePrompt,
   buildDeckStreamPrompt,
   buildOutlinePrompt,
+  buildSingleSlideRefinePrompt,
   createSlideStreamParser,
+  getQuickRefineInstruction,
+  parseBatchRevisionResponse,
   parseOutlineResponse,
+  type QuickRefineAction,
 } from "../domain/prompts/prompts";
 import {
   createId,
@@ -13,18 +23,38 @@ import {
   type Deck,
   type DeckOutline,
   type SlideAST,
+  type SlideImageRef,
 } from "../domain/schema/deck";
 import { getThemeById } from "../domain/theme/themes";
 import { connectHost } from "../adapters/annaHostAdapter";
+import {
+  saveAndDownloadPptx,
+  type CorsBlockedSlide,
+  type ImageByteResolver,
+} from "../adapters/pptxExporter";
+import { publishDeckShare } from "../adapters/sharePublisher";
 import type { EntryPayload, HostPort } from "../ports/hostPort";
 import { getStrings, type UiLocale } from "./i18n/strings";
 import { useDeckStore } from "./state/useDeckStore";
 import { CreationHub, type CreationRequest } from "./components/CreationHub";
 import { OutlineEditor } from "./components/OutlineEditor";
-import { SlideCanvas } from "./components/SlideCanvas";
+import { StudioWorkbench } from "./components/StudioWorkbench";
+import { BatchDiffModal } from "./components/BatchDiffModal";
+import { ImagePickerModal } from "./components/ImagePickerModal";
+import { PresenterView } from "./components/PresenterView";
+import { ShareModal } from "./components/ShareModal";
 
 interface AppProps {
   initialHost?: HostPort;
+}
+
+async function blobToDataUri(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("FileReader failed"));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export const App: React.FC<AppProps> = ({ initialHost }) => {
@@ -37,6 +67,8 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     step1Cu: number;
   } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [prefillTopic, setPrefillTopic] = useState("");
   const [handoffBanner, setHandoffBanner] = useState<EntryPayload | null>(null);
@@ -44,41 +76,25 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     outline: DeckOutline;
     sources: CitationItem[];
   } | null>(null);
+  const [pendingDiffs, setPendingDiffs] = useState<SlideDiff[] | null>(null);
+  const [showImagePicker, setShowImagePicker] = useState(false);
+  const [showPresenter, setShowPresenter] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [shareCorsBlocked, setShareCorsBlocked] = useState<CorsBlockedSlide[]>([]);
+  const [exportCorsBlocked, setExportCorsBlocked] = useState<CorsBlockedSlide[]>([]);
 
   const store = useDeckStore(host);
   const t = getStrings(locale);
 
   useEffect(() => {
-    if (initialHost) {
-      document.documentElement.dataset.theme = initialHost.theme;
-      setLocale(initialHost.locale);
-      if (initialHost.initialEntryPayload?.topic) {
-        setPrefillTopic(String(initialHost.initialEntryPayload.topic));
-      }
-      const u1 = initialHost.onThemeChange((th) => {
-        document.documentElement.dataset.theme = th;
-      });
-      const u2 = initialHost.onLocaleChange((loc) => setLocale(loc));
-      const u3 = initialHost.onEntryPayload((payload) => {
-        if (!payload.topic) return;
-        setHandoffBanner(payload);
-      });
-      return () => {
-        u1();
-        u2();
-        u3();
-      };
-    }
-
-    let unsubs: Array<() => void> = [];
-    void connectHost().then((connected) => {
-      setHost(connected);
+    const wire = (connected: HostPort) => {
       document.documentElement.dataset.theme = connected.theme;
       setLocale(connected.locale);
       if (connected.initialEntryPayload?.topic) {
         setPrefillTopic(String(connected.initialEntryPayload.topic));
       }
-      unsubs = [
+      return [
         connected.onThemeChange((th) => {
           document.documentElement.dataset.theme = th;
         }),
@@ -87,14 +103,43 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           if (payload.topic) setHandoffBanner(payload);
         }),
       ];
+    };
+
+    if (initialHost) {
+      const unsubs = wire(initialHost);
+      return () => unsubs.forEach((fn) => fn());
+    }
+
+    let unsubs: Array<() => void> = [];
+    void connectHost().then((connected) => {
+      setHost(connected);
+      unsubs = wire(connected);
     });
     return () => unsubs.forEach((fn) => fn());
   }, [initialHost]);
+
+  const buildImageByteResolver = useCallback((): ImageByteResolver => {
+    return async (image: SlideImageRef) => {
+      if (!host) return null;
+      const url = await host.resolveImagePreviewUrl(image);
+      if (!url) return null;
+      if (url.startsWith("data:")) {
+        const mime = url.match(/^data:([^;]+);/)?.[1] ?? "image/png";
+        return { dataUri: url, mimeType: mime };
+      }
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const dataUri = await blobToDataUri(blob);
+      return { dataUri, mimeType: blob.type || "image/png" };
+    };
+  }, [host]);
 
   const handleLoadDemo = () => {
     setErrorMessage(null);
     setPendingOutline(null);
     setTruncatedOutline(null);
+    setExportCorsBlocked([]);
     store.openDeck(createDemoDeck(locale));
   };
 
@@ -280,6 +325,163 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     }
   };
 
+  const handleRunBatchAnnotations = async () => {
+    if (!host || !store.deck || store.deck.annotations.length === 0) return;
+    setIsGenerating(true);
+    setErrorMessage(null);
+    try {
+      const { systemPrompt, userPrompt } = buildBatchRevisionPrompt(
+        store.deck,
+        store.deck.annotations,
+      );
+      const res = await host.llmComplete({
+        systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        maxTokens: 6000,
+        temperature: 0.35,
+      });
+      store.recordCu({
+        action: `Batch Revise (${store.deck.annotations.length})`,
+        model: res.model,
+        inputTokens: res.inputTokens,
+        outputTokens: res.outputTokens,
+        cu: res.quotaConsumed,
+      });
+      const revised = parseBatchRevisionResponse(res.text, store.deck.slides);
+      const diffs = computeSlideDiffs(store.deck.slides, revised);
+      if (diffs.length > 0) {
+        setPendingDiffs(diffs);
+      } else {
+        setErrorMessage(locale === "en" ? "No slide changes returned." : "模型未返回可应用改动。");
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleQuickRefine = async (action: QuickRefineAction) => {
+    if (!host || !store.deck) return;
+    const activeSlide = store.deck.slides[store.activeSlideIndex] ?? store.deck.slides[0];
+    if (!activeSlide) return;
+    setIsGenerating(true);
+    setErrorMessage(null);
+    try {
+      const { systemPrompt, userPrompt } = buildSingleSlideRefinePrompt(
+        store.deck,
+        activeSlide,
+        getQuickRefineInstruction(action, activeSlide.layout),
+      );
+      const res = await host.llmComplete({
+        systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        maxTokens: 2048,
+        temperature: 0.35,
+      });
+      store.recordCu({
+        action: `Quick Refine (${action})`,
+        model: res.model,
+        inputTokens: res.inputTokens,
+        outputTokens: res.outputTokens,
+        cu: res.quotaConsumed,
+      });
+      const revised = parseBatchRevisionResponse(res.text, store.deck.slides);
+      const diffs = computeSlideDiffs(store.deck.slides, revised);
+      if (diffs.length > 0) setPendingDiffs(diffs);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleExportPptx = async () => {
+    if (!host || !store.deck) return;
+    const theme = getThemeById(store.deck.themeId, store.deck.customTheme);
+    setIsExporting(true);
+    setErrorMessage(null);
+    setExportCorsBlocked([]);
+    try {
+      const res = await saveAndDownloadPptx(host, store.deck, theme, buildImageByteResolver());
+      if (res.corsBlockedSlides.length > 0) {
+        setExportCorsBlocked(res.corsBlockedSlides);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handlePublishShare = async (republish: boolean) => {
+    if (!host || !store.deck) return;
+    const theme = getThemeById(store.deck.themeId, store.deck.customTheme);
+    setIsSharing(true);
+    setShareError(null);
+    setShareCorsBlocked([]);
+    try {
+      const res = await publishDeckShare(host, store.deck, theme, {
+        pubId: republish ? store.deck.share?.pubId : undefined,
+        imageResolver: buildImageByteResolver(),
+      });
+      if (res.corsBlockedSlides.length > 0) setShareCorsBlocked(res.corsBlockedSlides);
+      store.mutateDeck(
+        (prev) => ({
+          ...prev,
+          share: {
+            pubId: res.pubId,
+            url: res.url,
+            version: res.version,
+            publishedAt: new Date().toISOString(),
+          },
+        }),
+        { recordUndo: false },
+      );
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const handleRevokeShare = async () => {
+    if (!host || !store.deck?.share) return;
+    setIsSharing(true);
+    setShareError(null);
+    try {
+      await host.shareRevoke(store.deck.share.pubId);
+      store.mutateDeck((prev) => ({ ...prev, share: undefined }), { recordUndo: false });
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const handleImportCorsImages = async (blocked: CorsBlockedSlide[]) => {
+    if (!host || !store.deck) return;
+    setErrorMessage(null);
+    for (const item of blocked) {
+      const slide = store.deck.slides[item.slideIndex];
+      if (!slide) continue;
+      try {
+        const fetched = await host.webImageFetch(item.url);
+        store.recordCu({
+          action: "Host Image Import",
+          model: "anna.web.image_fetch",
+          cu: fetched.quotaConsumed,
+        });
+        store.setSlidePreviewUrl(slide.id, fetched.image, fetched.previewUrl);
+        store.updateSlide(slide.id, (prev) => ({ ...prev, image: fetched.image }));
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+      }
+    }
+    setExportCorsBlocked([]);
+    setShareCorsBlocked([]);
+  };
+
   const activeDeck = store.deck;
   const activeTheme = activeDeck
     ? getThemeById(activeDeck.themeId, activeDeck.customTheme)
@@ -292,10 +494,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       {handoffBanner?.topic && (
         <div
           className="flex items-center justify-between gap-3 border-b px-4 py-2 text-xs"
-          style={{
-            background: "var(--brand-soft)",
-            borderColor: "var(--border-strong)",
-          }}
+          style={{ background: "var(--brand-soft)", borderColor: "var(--border-strong)" }}
         >
           <span>
             {t.handoffBanner} <strong>{String(handoffBanner.topic)}</strong>
@@ -326,7 +525,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         </div>
       )}
 
-      <div className="flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto">
         {!activeDeck && !pendingOutline && (
           <CreationHub
             locale={locale}
@@ -355,33 +554,107 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           />
         )}
 
-        {activeDeck && activeSlide && (
-          <div className="mx-auto max-w-4xl p-6">
-            {truncatedOutline && (
-              <div className="mb-3 flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
-                <span>Stream stopped early at maxTokens.</span>
-                <button
-                  type="button"
-                  onClick={handleContinueRemaining}
-                  className="rounded px-3 py-1 font-semibold text-white"
-                  style={{ background: "var(--brand)" }}
-                >
-                  {t.continueRemaining}
-                </button>
-              </div>
-            )}
-            <SlideCanvas
-              slide={activeSlide}
-              theme={activeTheme}
-              density={activeDeck.density}
-              slideNumber={store.activeSlideIndex + 1}
-              sources={activeDeck.sources}
-              imageUrl={store.imagePreviewUrls[activeSlide.id]}
-              onSlideChange={(updater) => store.updateSlide(activeSlide.id, updater)}
-            />
-          </div>
+        {activeDeck && (
+          <StudioWorkbench
+            locale={locale}
+            deck={activeDeck}
+            theme={activeTheme}
+            activeSlideIndex={store.activeSlideIndex}
+            imagePreviewUrls={store.imagePreviewUrls}
+            ledger={store.ledger}
+            totalSessionCu={store.totalSessionCu}
+            remainingCu={store.remainingCu}
+            saveStatus={store.saveStatus}
+            canUndo={store.canUndo}
+            canRedo={store.canRedo}
+            isBusyAi={isGenerating}
+            isExporting={isExporting}
+            hasTruncatedStream={Boolean(truncatedOutline)}
+            errorMessage={errorMessage}
+            exportCorsBlocked={exportCorsBlocked}
+            onBackHome={() => {
+              store.setDeckState(null);
+              setTruncatedOutline(null);
+              setErrorMessage(null);
+            }}
+            onSelectSlide={store.setActiveSlideIndex}
+            onMutateDeck={store.mutateDeck}
+            onUpdateSlide={store.updateSlide}
+            onUndo={store.undo}
+            onRedo={store.redo}
+            onPresent={() => setShowPresenter(true)}
+            onOpenShare={() => {
+              setShareError(null);
+              setShowShareModal(true);
+            }}
+            onExportPptx={() => void handleExportPptx()}
+            onImportCorsImages={(blocked) => void handleImportCorsImages(blocked)}
+            onOpenImagePicker={() => setShowImagePicker(true)}
+            onRunBatchAnnotations={() => void handleRunBatchAnnotations()}
+            onQuickRefine={(action) => void handleQuickRefine(action)}
+            onContinueStream={() => void handleContinueRemaining()}
+          />
         )}
       </div>
+
+      {/* Modals & Presenter */}
+      {pendingDiffs && activeDeck && (
+        <BatchDiffModal
+          locale={locale}
+          diffs={pendingDiffs}
+          theme={activeTheme}
+          density={activeDeck.density}
+          onApply={(acceptedIds) => {
+            store.mutateDeck((prev) => ({
+              ...prev,
+              slides: applyAcceptedDiffs(prev.slides, pendingDiffs, acceptedIds),
+              annotations: prev.annotations.filter((a) => !acceptedIds.has(a.slideId)),
+            }));
+            setPendingDiffs(null);
+          }}
+          onClose={() => setPendingDiffs(null)}
+        />
+      )}
+
+      {showImagePicker && host && activeDeck && activeSlide && (
+        <ImagePickerModal
+          locale={locale}
+          host={host}
+          deckId={activeDeck.id}
+          slide={activeSlide}
+          imageModels={store.imageModels}
+          onRecordCu={(action, model, cu) => store.recordCu({ action, model, cu })}
+          onSelectImage={(img, previewUrl) => {
+            if (img && previewUrl) store.setSlidePreviewUrl(activeSlide.id, img, previewUrl);
+            store.updateSlide(activeSlide.id, (prev) => ({ ...prev, image: img }));
+          }}
+          onClose={() => setShowImagePicker(false)}
+        />
+      )}
+
+      {showPresenter && activeDeck && (
+        <PresenterView
+          deck={activeDeck}
+          theme={activeTheme}
+          initialIndex={store.activeSlideIndex}
+          imagePreviewUrls={store.imagePreviewUrls}
+          onClose={() => setShowPresenter(false)}
+        />
+      )}
+
+      {showShareModal && activeDeck && (
+        <ShareModal
+          locale={locale}
+          share={activeDeck.share}
+          busy={isSharing}
+          error={shareError}
+          corsBlocked={shareCorsBlocked}
+          onPublish={(republish) => void handlePublishShare(republish)}
+          onRevoke={() => void handleRevokeShare()}
+          onImportCorsImages={(blocked) => void handleImportCorsImages(blocked)}
+          onClose={() => setShowShareModal(false)}
+        />
+      )}
     </div>
   );
 };
