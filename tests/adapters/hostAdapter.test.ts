@@ -220,4 +220,55 @@ describe("Anna Host API adapter & APS asset durability", () => {
       }),
     );
   });
+
+  it("transcribeAudio auto-recovers via uploaded audioUrl when STT provider rejects inline base64 with 400 url error", async () => {
+    const transcribeMock = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: "-32144",
+        message: 'stt provider error (400): {"error":{"message":"url error, please check url!"}}',
+      })
+      .mockResolvedValueOnce({
+        text: "帮我做一份季度复盘汇报",
+        language: "zh",
+        billedCostCU: 0.2,
+      });
+
+    const inlineUploadMock = vi.fn(async () => ({
+      file_ref: "f1",
+      url: "https://r2.example/voice.wav",
+    }));
+
+    const fakeRuntime = {
+      theme: "light" as const,
+      locale: "zh-CN",
+      entryPayload: null,
+      onThemeChange: () => () => {},
+      onLocaleChange: () => () => {},
+      on: () => () => {},
+      window: { set_title: vi.fn(async () => ({})) },
+      llm: { complete: vi.fn(), stream: vi.fn(), catalog: vi.fn() },
+      web: {},
+      image: {},
+      storage: {},
+      files: {},
+      share: {},
+      upload: { inline: inlineUploadMock },
+      audio: { transcribe: transcribeMock, speak: vi.fn() },
+    };
+
+    const host = createAnnaHostAdapter(fakeRuntime);
+    const res = await host.transcribeAudio({
+      audioBase64: "UklGRg==",
+      format: "wav",
+      language: "zh",
+    });
+
+    expect(res.text).toBe("帮我做一份季度复盘汇报");
+    expect(inlineUploadMock).toHaveBeenCalledTimes(1);
+    expect(transcribeMock).toHaveBeenCalledTimes(2);
+    expect(transcribeMock.mock.calls[1][0]).toEqual(
+      expect.objectContaining({ audioUrl: "https://r2.example/voice.wav" }),
+    );
+  });
 });

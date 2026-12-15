@@ -108,6 +108,64 @@ async function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+/** Transcode recorded browser audio (e.g. webm/opus) to universal 16kHz mono PCM16 WAV for max STT provider compatibility */
+async function encodeBlobToWavBase64(
+  blob: Blob,
+): Promise<{ audioBase64: string; format: "wav" | "webm" | "m4a" | "ogg" | "mp3" }> {
+  try {
+    const AudioCtx =
+      typeof window !== "undefined"
+        ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+    const OfflineCtx = typeof window !== "undefined" ? window.OfflineAudioContext : undefined;
+    if (AudioCtx && OfflineCtx) {
+      const arrayBuf = await blob.arrayBuffer();
+      const ctx = new AudioCtx();
+      try {
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const targetRate = 16000;
+        const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
+        const offline = new OfflineCtx(1, length, targetRate);
+        const src = offline.createBufferSource();
+        src.buffer = decoded;
+        src.connect(offline.destination);
+        src.start(0);
+        const rendered = await offline.startRendering();
+        const pcm = rendered.getChannelData(0);
+        const wavBuf = new ArrayBuffer(44 + pcm.length * 2);
+        const view = new DataView(wavBuf);
+        const writeStr = (off: number, s: string) => {
+          for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+        };
+        writeStr(0, "RIFF");
+        view.setUint32(4, 36 + pcm.length * 2, true);
+        writeStr(8, "WAVE");
+        writeStr(12, "fmt ");
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); // PCM
+        view.setUint16(22, 1, true); // Mono
+        view.setUint32(24, targetRate, true);
+        view.setUint32(28, targetRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, "data");
+        view.setUint32(40, pcm.length * 2, true);
+        for (let i = 0; i < pcm.length; i++) {
+          const s = Math.max(-1, Math.min(1, pcm[i]));
+          view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        }
+        const wavBase64 = await blobToBase64(new Blob([wavBuf], { type: "audio/wav" }));
+        return { audioBase64: wavBase64, format: "wav" };
+      } finally {
+        void ctx.close().catch(() => {});
+      }
+    }
+  } catch {
+    // Fallback to raw recorded container
+  }
+  return { audioBase64: await blobToBase64(blob), format: detectAudioFormat(blob.type) };
+}
+
 function detectAudioFormat(mimeType: string): "webm" | "m4a" | "ogg" | "wav" | "mp3" {
   const lower = mimeType.toLowerCase();
   if (lower.includes("mp4") || lower.includes("m4a") || lower.includes("aac")) return "m4a";
@@ -334,6 +392,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const speechRecRef = useRef<any>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
+  const preferBrowserSpeechRef = useRef(false);
 
   // Uploads
   const [uploadedSources, setUploadedSources] = useState<CitationItem[]>([]);
@@ -603,7 +662,13 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
         : null;
 
-    if (onTranscribeAudio && typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+    if (
+      onTranscribeAudio &&
+      !preferBrowserSpeechRef.current &&
+      typeof navigator !== "undefined" &&
+      navigator.mediaDevices?.getUserMedia &&
+      typeof MediaRecorder !== "undefined"
+    ) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaStreamRef.current = stream;
@@ -628,8 +693,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
           }
           setVoiceState("transcribing");
           try {
-            const b64 = await blobToBase64(blob);
-            const fmt = detectAudioFormat(blob.type);
+            const { audioBase64: b64, format: fmt } = await encodeBlobToWavBase64(blob);
             const text = await onTranscribeAudio({
               audioBase64: b64,
               format: fmt,
@@ -642,15 +706,18 @@ export const CreationHub: React.FC<CreationHubProps> = ({
             }
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            if (msg.includes("not_implemented") && SpeechRecCtor) {
+            if (SpeechRecCtor) {
+              preferBrowserSpeechRef.current = true;
               setVoiceNotice(
                 isEn
-                  ? "Anna STT is offline in local mock mode — click Mic again to use browser speech recognition."
-                  : "本地离线模拟模式暂未接入平台语音转写，请再次点击麦克风使用浏览器实时语音输入。",
+                  ? "Cloud STT service returned an upstream error — click Voice again to use instant browser dictation."
+                  : "平台云端语音服务当前异常，已自动切换至浏览器实时语音，请再次点击「语音」直接口述。",
               );
             } else {
               setVoiceNotice(
-                isEn ? `Voice transcription failed: ${msg}` : `语音转写失败：${msg}`,
+                isEn
+                  ? `Voice transcription unavailable right now (${msg.slice(0, 90)}).`
+                  : "当前云端语音转写服务暂时不可用，请稍后重试或直接键入主题。",
               );
             }
           } finally {

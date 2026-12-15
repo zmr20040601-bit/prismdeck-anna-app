@@ -624,20 +624,96 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
       if (!runtime.audio?.transcribe) {
         throw new HostApiError("not_implemented", "audio.transcribe is unavailable in this host.");
       }
-      try {
-        const res = unwrapRpc<any>(
-          await runtime.audio.transcribe({
-            audioBase64,
-            format,
-            ...(language ? { language } : {}),
-          }),
-        );
+
+      const callTranscribe = async (payload: Record<string, unknown>) => {
+        const res = unwrapRpc<any>(await runtime.audio.transcribe(payload));
         return {
           text: String(res.text ?? "").trim(),
           quotaConsumed: Number(res.billedCostCU ?? res.quota_consumed ?? 0),
         };
-      } catch (err) {
-        throw normalizeError(err);
+      };
+
+      const mimeMap: Record<string, string> = {
+        wav: "audio/wav",
+        mp3: "audio/mpeg",
+        m4a: "audio/mp4",
+        ogg: "audio/ogg",
+        webm: "audio/webm",
+      };
+
+      try {
+        return await callTranscribe({
+          audioBase64,
+          format,
+          ...(language ? { language } : {}),
+        });
+      } catch (firstErr) {
+        const norm = normalizeError(firstErr);
+        const isProviderFormatOrUrlErr =
+          /url error|stt provider error|AUDIO_PROVIDER_ERROR|invalid_request|400/i.test(norm.message) ||
+          norm.code === "-32144";
+        if (!isProviderFormatOrUrlErr) throw norm;
+
+        // Retry 1: Some providers (e.g., Alibaba DashScope Qwen-ASR) require a real HTTPS audioUrl instead of inline base64
+        try {
+          const mime = mimeMap[format] ?? "audio/wav";
+          let audioUrl = "";
+          if (typeof runtime.upload?.inline === "function") {
+            const up = unwrapRpc<any>(
+              await runtime.upload.inline({
+                bytes_b64: audioBase64,
+                mime,
+                purpose: "stt",
+                filename: `voice.${format}`,
+              }),
+            );
+            audioUrl = String(up?.url ?? "");
+          } else if (typeof runtime.files?.upload_init === "function" && typeof runtime.files?.download_url === "function") {
+            const bin = atob(audioBase64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const path = `tmp/stt-${Date.now().toString(36)}.${format}`;
+            await uploadFileBytes(path, bytes, mime);
+            const dl = unwrapRpc<any>(await runtime.files.download_url({ path }));
+            audioUrl = String(dl?.get_url ?? "");
+          }
+          if (audioUrl) {
+            return await callTranscribe({
+              audioUrl,
+              ...(language ? { language } : {}),
+            });
+          }
+        } catch {
+          // Fall through to alternate STT model retry
+        }
+
+        // Retry 2: Discover alternate STT model from live catalog (e.g. Gemini / Whisper)
+        if (typeof runtime.llm?.catalog === "function") {
+          try {
+            const cat = unwrapRpc<any>(await runtime.llm.catalog({ serviceType: "stt" }));
+            const models: Array<{ modelName?: string; isUserPreferred?: boolean }> =
+              Array.isArray(cat?.models) ? cat.models : [];
+            const candidates = models
+              .filter((m) => m.modelName && !m.isUserPreferred)
+              .map((m) => String(m.modelName));
+            for (const altModel of candidates.slice(0, 2)) {
+              try {
+                return await callTranscribe({
+                  audioBase64,
+                  format,
+                  model: altModel,
+                  ...(language ? { language } : {}),
+                });
+              } catch {
+                // try next candidate
+              }
+            }
+          } catch {
+            // ignore catalog failure
+          }
+        }
+
+        throw norm;
       }
     },
 
