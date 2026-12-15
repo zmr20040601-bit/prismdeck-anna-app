@@ -86,6 +86,16 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
+  // Stop previous slide's narration when navigating to another slide
+  useEffect(() => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingState("idle");
+  }, [index]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight" || e.key === " ") {
@@ -350,8 +360,10 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
                         theme={theme}
                         density={deck.density}
                         aspectRatio={deck.aspectRatio}
+                        fontPreset={deck.fontPreset}
                         slideNumber={idx + 1}
                         imageUrl={imagePreviewUrls[s.id]}
+                        elementImageUrls={elementImageUrls}
                         interactive={false}
                       />
                     </div>

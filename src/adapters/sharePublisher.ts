@@ -63,31 +63,47 @@ export async function publishDeckShare(
   const extraPaths: string[] = [];
   const prefix = `shares/${deck.id}`;
 
+  const uploadResolvedImage = async (
+    ownerId: string,
+    img: NonNullable<Deck["slides"][number]["image"]>,
+    slideIdx: number,
+    suffix: string,
+  ) => {
+    if (!opts?.imageResolver) return;
+    try {
+      const res = await opts.imageResolver(img, slideIdx);
+      if (res) {
+        const decoded = base64DataUriToBytes(res.dataUri);
+        if (decoded) {
+          const ext = decoded.mime.includes("jpeg")
+            ? "jpg"
+            : decoded.mime.includes("webp")
+              ? "webp"
+              : "png";
+          const relName = `img-${suffix}.${ext}`;
+          const apsPath = `${prefix}/${relName}`;
+          await host.uploadFileBytes(apsPath, decoded.bytes, decoded.mime);
+          extraPaths.push(apsPath);
+          resolvedImages[ownerId] = `./${relName}`;
+        }
+      }
+    } catch {
+      if (img.url) {
+        corsBlockedSlides.push({ slideIndex: slideIdx, url: img.url });
+      }
+    }
+  };
+
   for (let idx = 0; idx < deck.slides.length; idx++) {
     const slide = deck.slides[idx];
-    if (!slide.image) continue;
-    if (opts?.imageResolver) {
-      try {
-        const res = await opts.imageResolver(slide.image, idx);
-        if (res) {
-          const decoded = base64DataUriToBytes(res.dataUri);
-          if (decoded) {
-            const ext = decoded.mime.includes("jpeg")
-              ? "jpg"
-              : decoded.mime.includes("webp")
-                ? "webp"
-                : "png";
-            const relName = `img-${idx + 1}.${ext}`;
-            const apsPath = `${prefix}/${relName}`;
-            await host.uploadFileBytes(apsPath, decoded.bytes, decoded.mime);
-            extraPaths.push(apsPath);
-            resolvedImages[slide.id] = `./${relName}`;
-          }
-        }
-      } catch {
-        if (slide.image.url) {
-          corsBlockedSlides.push({ slideIndex: idx, url: slide.image.url });
-        }
+    if (slide.image) {
+      await uploadResolvedImage(slide.id, slide.image, idx, `${idx + 1}`);
+    }
+    const elements = slide.elements ?? [];
+    for (let ei = 0; ei < elements.length; ei++) {
+      const el = elements[ei];
+      if (el.kind === "image" && el.image) {
+        await uploadResolvedImage(el.id, el.image, idx, `${idx + 1}-el-${ei + 1}`);
       }
     }
   }

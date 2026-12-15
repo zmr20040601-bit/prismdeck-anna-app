@@ -25,11 +25,105 @@ function renderSlideToCanvasPng(
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  ctx.fillStyle = theme.bg;
+  const slide = deck.slides[slideIndex];
+  ctx.fillStyle = slide.bgOverride || theme.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const slide = deck.slides[slideIndex];
   const { boxes } = computeSlideLayout(slide, theme, deck.density, slideIndex + 1, ratio);
+
+  const drawTextBlock = (opts: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    lines: string[];
+    fontSizePt: number;
+    weight: string;
+    color: string;
+    lineHeight?: number;
+    align?: "left" | "center" | "right";
+    opacity?: number;
+    isList?: boolean;
+  }) => {
+    ctx.save();
+    if (typeof opts.opacity === "number") ctx.globalAlpha = opts.opacity;
+    const fontPx = Math.round((opts.fontSizePt / 72) * pxPerIn);
+    ctx.font = `${opts.weight} ${fontPx}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillStyle = opts.color;
+    ctx.textBaseline = "top";
+    ctx.textAlign = opts.align ?? "left";
+    const anchorX =
+      opts.align === "center"
+        ? opts.x + opts.w / 2
+        : opts.align === "right"
+          ? opts.x + opts.w - 4
+          : opts.x + 2;
+    const lineH = fontPx * (opts.lineHeight ?? 1.35);
+    let cy = opts.y + 4;
+    for (const rawLine of opts.lines) {
+      let cur = "";
+      for (const ch of rawLine) {
+        if (ctx.measureText(cur + ch).width > opts.w - 8 && cur.length > 0) {
+          ctx.fillText(cur, anchorX, cy);
+          cy += lineH;
+          cur = ch;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) {
+        ctx.fillText(cur, anchorX, cy);
+        cy += lineH + (opts.isList ? fontPx * 0.3 : 0);
+      }
+    }
+    ctx.restore();
+  };
+
+  const drawChartBox = (opts: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    title: string;
+    categories: string[];
+    series: Array<{ name: string; values: number[] }>;
+    palette: string[];
+    surface: string;
+    border: string;
+    ink: string;
+    muted: string;
+  }) => {
+    ctx.save();
+    ctx.fillStyle = opts.surface;
+    ctx.strokeStyle = opts.border;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(opts.x, opts.y, opts.w, opts.h, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = opts.ink;
+    ctx.font = `700 20px -apple-system, sans-serif`;
+    ctx.fillText(opts.title, opts.x + 24, opts.y + 32);
+    const maxVal = Math.max(1, ...opts.series.flatMap((s) => s.values));
+    const pL = opts.x + 56;
+    const pT = opts.y + 66;
+    const pW = opts.w - 80;
+    const pH = Math.max(40, opts.h - 116);
+    const gw = pW / Math.max(1, opts.categories.length);
+    opts.categories.forEach((cat, ci) => {
+      const bw = Math.min(36, (gw * 0.7) / Math.max(1, opts.series.length));
+      opts.series.forEach((ser, si) => {
+        const v = Math.max(0, ser.values[ci] ?? 0);
+        const bh = (v / maxVal) * pH;
+        ctx.fillStyle = opts.palette[si % opts.palette.length];
+        ctx.fillRect(pL + ci * gw + 10 + si * (bw + 4), pT + pH - bh, bw, bh);
+      });
+      ctx.fillStyle = opts.muted;
+      ctx.font = `500 14px -apple-system, sans-serif`;
+      ctx.fillText(cat, pL + ci * gw + 12, pT + pH + 22);
+    });
+    ctx.restore();
+  };
 
   for (const box of boxes) {
     const x = box.x * pxPerIn;
@@ -39,6 +133,7 @@ function renderSlideToCanvasPng(
 
     if (box.kind === "shape") {
       ctx.save();
+      if (typeof box.opacity === "number") ctx.globalAlpha = box.opacity;
       if (box.shape === "ellipse") {
         ctx.beginPath();
         ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
@@ -58,65 +153,34 @@ function renderSlideToCanvasPng(
       }
       ctx.restore();
     } else if (box.kind === "text") {
-      ctx.save();
-      const fontPx = Math.round((box.fontSizePt / 72) * pxPerIn);
-      const weight = box.fontWeight === "bold" ? "700" : box.fontWeight === "semibold" ? "600" : "400";
-      ctx.font = `${weight} ${fontPx}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillStyle = box.color;
-      ctx.textBaseline = "top";
-      const lineH = fontPx * (box.lineHeight ?? 1.35);
-      const linesToDraw = box.items ? box.items.map((it) => `• ${it}`) : box.text.split("\n");
-      let cy = y + 4;
-      for (const rawLine of linesToDraw) {
-        let cur = "";
-        for (const ch of rawLine) {
-          if (ctx.measureText(cur + ch).width > w - 8 && cur.length > 0) {
-            ctx.fillText(cur, x + 2, cy);
-            cy += lineH;
-            cur = ch;
-          } else {
-            cur += ch;
-          }
-        }
-        if (cur) {
-          ctx.fillText(cur, x + 2, cy);
-          cy += lineH + (box.items ? fontPx * 0.3 : 0);
-        }
-      }
-      ctx.restore();
-    } else if (box.kind === "chart") {
-      ctx.save();
-      ctx.fillStyle = box.surface;
-      ctx.strokeStyle = box.border;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 14);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = box.ink;
-      ctx.font = `700 20px -apple-system, sans-serif`;
-      ctx.fillText(box.chart.title, x + 24, y + 32);
-      const cats = box.chart.categories;
-      const series = box.chart.series;
-      const maxVal = Math.max(1, ...series.flatMap((s) => s.values));
-      const pL = x + 56;
-      const pT = y + 66;
-      const pW = w - 80;
-      const pH = h - 116;
-      const gw = pW / Math.max(1, cats.length);
-      cats.forEach((cat, ci) => {
-        const bw = Math.min(36, (gw * 0.7) / Math.max(1, series.length));
-        series.forEach((ser, si) => {
-          const v = Math.max(0, ser.values[ci] ?? 0);
-          const bh = (v / maxVal) * pH;
-          ctx.fillStyle = box.palette[si % box.palette.length];
-          ctx.fillRect(pL + ci * gw + 10 + si * (bw + 4), pT + pH - bh, bw, bh);
-        });
-        ctx.fillStyle = box.muted;
-        ctx.font = `500 14px -apple-system, sans-serif`;
-        ctx.fillText(cat, pL + ci * gw + 12, pT + pH + 22);
+      drawTextBlock({
+        x,
+        y,
+        w,
+        h,
+        lines: box.items ? box.items.map((it) => `• ${it}`) : box.text.split("\n"),
+        fontSizePt: box.fontSizePt,
+        weight: box.fontWeight === "bold" ? "700" : box.fontWeight === "semibold" ? "600" : "400",
+        color: box.color,
+        lineHeight: box.lineHeight,
+        align: box.align,
+        isList: Boolean(box.items),
       });
-      ctx.restore();
+    } else if (box.kind === "chart") {
+      drawChartBox({
+        x,
+        y,
+        w,
+        h,
+        title: box.chart.title,
+        categories: box.chart.categories,
+        series: box.chart.series,
+        palette: box.palette,
+        surface: box.surface,
+        border: box.border,
+        ink: box.ink,
+        muted: box.muted,
+      });
     } else if (box.kind === "table") {
       ctx.save();
       ctx.strokeStyle = box.border;
@@ -140,6 +204,89 @@ function renderSlideToCanvasPng(
         row.forEach((cell, ci) => ctx.fillText(cell.slice(0, 22), x + ci * cw + 12, ry + rh / 2 + 5));
       });
       ctx.restore();
+    }
+  }
+
+  // Also render freeform AI elements & user-inserted elements (shapes, text, charts)
+  for (const el of slide.elements ?? []) {
+    const x = el.x * pxPerIn;
+    const y = el.y * pxPerIn;
+    const w = el.w * pxPerIn;
+    const h = el.h * pxPerIn;
+    if (el.kind === "shape") {
+      ctx.save();
+      if (typeof el.opacity === "number") ctx.globalAlpha = el.opacity;
+      if (el.shapeType === "ellipse") {
+        ctx.beginPath();
+        ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      } else {
+        const r = el.radiusIn ? el.radiusIn * pxPerIn : el.shapeType === "rounded" ? 14 : 0;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      }
+      const fill = el.fill !== undefined ? el.fill : el.stroke ? "transparent" : theme.accent;
+      if (fill && fill !== "transparent") {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      if (el.stroke) {
+        ctx.strokeStyle = el.stroke;
+        ctx.lineWidth = (el.strokeWidthPt ?? 1.5) * 1.4;
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (el.text) {
+        drawTextBlock({
+          x: x + 8,
+          y: y + 8,
+          w: Math.max(20, w - 16),
+          h: Math.max(20, h - 16),
+          lines: el.text.split("\n"),
+          fontSizePt: el.fontSizePt ?? 14,
+          weight: el.bold ? "700" : "500",
+          color: el.color ?? theme.accentInk,
+          align: el.align ?? "center",
+          opacity: el.opacity,
+        });
+      }
+    } else if (el.kind === "text") {
+      if (el.fill && el.fill !== "transparent") {
+        ctx.save();
+        if (typeof el.opacity === "number") ctx.globalAlpha = el.opacity;
+        ctx.fillStyle = el.fill;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, el.radiusIn ? el.radiusIn * pxPerIn : 8);
+        ctx.fill();
+        ctx.restore();
+      }
+      drawTextBlock({
+        x: x + (el.fill ? 10 : 0),
+        y: y + (el.fill ? 8 : 0),
+        w: Math.max(20, w - (el.fill ? 20 : 0)),
+        h: Math.max(20, h - (el.fill ? 16 : 0)),
+        lines: (el.text ?? "").split("\n"),
+        fontSizePt: el.fontSizePt ?? 16,
+        weight: el.bold ? "700" : "400",
+        color: el.color ?? theme.ink,
+        lineHeight: el.lineHeight,
+        align: el.align,
+        opacity: el.opacity,
+      });
+    } else if (el.kind === "chart" && el.chart) {
+      drawChartBox({
+        x,
+        y,
+        w,
+        h,
+        title: el.chart.title,
+        categories: el.chart.categories,
+        series: el.chart.series,
+        palette: theme.chartPalette,
+        surface: el.fill ?? theme.surface,
+        border: el.stroke ?? theme.border,
+        ink: el.color ?? theme.ink,
+        muted: theme.muted,
+      });
     }
   }
 
@@ -180,6 +327,7 @@ export async function exportDeckToPngZip(
 }
 
 export async function exportDeckToPrintPdf(
+  host: HostPort,
   deck: Deck,
   theme: ThemeConfig,
   imageResolver: ImageByteResolver,
@@ -188,12 +336,23 @@ export async function exportDeckToPrintPdf(
   const resolvedImages: Record<string, string> = {};
   for (let i = 0; i < deck.slides.length; i++) {
     const s = deck.slides[i];
-    if (!s.image) continue;
-    try {
-      const r = await imageResolver(s.image, i);
-      if (r) resolvedImages[s.id] = r.dataUri;
-    } catch {
-      // skip blocked external image for print view
+    if (s.image) {
+      try {
+        const r = await imageResolver(s.image, i);
+        if (r) resolvedImages[s.id] = r.dataUri;
+      } catch {
+        // skip blocked external image for print view
+      }
+    }
+    for (const el of s.elements ?? []) {
+      if (el.kind === "image" && el.image) {
+        try {
+          const r = await imageResolver(el.image, i);
+          if (r) resolvedImages[el.id] = r.dataUri;
+        } catch {
+          // skip blocked external image
+        }
+      }
     }
   }
   const html = buildShareHtml(deck, theme, resolvedImages).replace(
@@ -209,14 +368,16 @@ export async function exportDeckToPrintPdf(
   );
   const win = window.open("", "_blank");
   if (!win) {
-    // Fallback if popup blocked in iframe: download printable HTML directly
-    const blob = new Blob([html], { type: "text/html" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = sanitizeFilename(deck.title).replace(/\.pptx$/, "-print.html");
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    // Fallback if popup blocked in sandboxed iframe: download printable HTML via Anna Host API
+    const bytes = new TextEncoder().encode(html);
+    const filename = sanitizeFilename(deck.title).replace(/\.pptx$/, "-print.html");
+    const apsPath = `exports/${deck.id}/${Date.now()}-print.html`;
+    try {
+      await host.uploadFileBytes(apsPath, bytes, "text/html");
+      await host.downloadFile(apsPath, filename, bytes);
+    } catch {
+      await host.downloadFile("", filename, bytes);
+    }
     return;
   }
   win.document.open();

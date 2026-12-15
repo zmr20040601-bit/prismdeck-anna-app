@@ -99,7 +99,6 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   const [pendingDiffs, setPendingDiffs] = useState<SlideDiff[] | null>(null);
   const [showImagePicker, setShowImagePicker] = useState(false);
   const [imagePickerMode, setImagePickerMode] = useState<"layout" | "element">("layout");
-  const [elementImageUrls, setElementImageUrls] = useState<Record<string, string>>({});
   const [showPresenter, setShowPresenter] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -689,12 +688,12 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   };
 
   const handleExportPdf = async () => {
-    if (!store.deck) return;
+    if (!host || !store.deck) return;
     const theme = getThemeById(store.deck.themeId, store.deck.customTheme);
     setIsExporting(true);
     setErrorMessage(null);
     try {
-      await exportDeckToPrintPdf(store.deck, theme, buildImageByteResolver());
+      await exportDeckToPrintPdf(host, store.deck, theme, buildImageByteResolver());
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -876,7 +875,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             theme={activeTheme}
             activeSlideIndex={store.activeSlideIndex}
             imagePreviewUrls={store.imagePreviewUrls}
-            elementImageUrls={elementImageUrls}
+            elementImageUrls={store.elementImageUrls}
             ledger={store.ledger}
             totalSessionCu={store.totalSessionCu}
             remainingCu={store.remainingCu}
@@ -952,7 +951,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
               const elId = createId("el");
               const portrait = activeDeck.aspectRatio === "9:16";
               if (previewUrl) {
-                setElementImageUrls((prev) => ({ ...prev, [elId]: previewUrl }));
+                store.setSlidePreviewUrl(elId, img, previewUrl);
               }
               store.updateSlide(activeSlide.id, (prev) => ({
                 ...prev,
@@ -985,7 +984,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           theme={activeTheme}
           initialIndex={store.activeSlideIndex}
           imagePreviewUrls={store.imagePreviewUrls}
-          elementImageUrls={elementImageUrls}
+          elementImageUrls={store.elementImageUrls}
           onSpeakNotes={handleSpeakNotes}
           onClose={() => setShowPresenter(false)}
         />

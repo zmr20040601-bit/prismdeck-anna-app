@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Globe, ImagePlus, Link2, Search, Trash2, Upload, Wand2, X } from "lucide-react";
 import type { SlideAST, SlideImageRef } from "../../domain/schema/deck";
 import type { HostPort, ImageCatalogModel, WebImageSearchResult } from "../../ports/hostPort";
@@ -39,6 +39,14 @@ export const ImagePickerModal: React.FC<ImagePickerModalProps> = ({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const selectedModel =
     imageModels.find((m) => m.modelName === selectedModelName) ?? imageModels[0];
@@ -124,7 +132,12 @@ export const ImagePickerModal: React.FC<ImagePickerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
         className="flex w-full max-w-2xl flex-col overflow-hidden rounded-[22px] border"
         style={{
@@ -219,7 +232,10 @@ export const ImagePickerModal: React.FC<ImagePickerModalProps> = ({
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif"
                 className="hidden"
-                onChange={(e) => void handleLocalUpload(e.target.files?.[0])}
+                onChange={(e) => {
+                  void handleLocalUpload(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
               />
             </label>
           )}

@@ -31,6 +31,8 @@ export function useDeckStore(host: HostPort | null) {
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deckRef = useRef<Deck | null>(null);
+  deckRef.current = deck;
   const recentDecksRef = useRef<DeckMeta[]>([]);
   recentDecksRef.current = recentDecks;
   const resolvingKeysRef = useRef<Set<string>>(new Set());
@@ -138,20 +140,22 @@ export function useDeckStore(host: HostPort | null) {
 
   const mutateDeck = useCallback(
     (updater: (prev: Deck) => Deck, opts?: { recordUndo?: boolean }) => {
-      if (!deck) return;
+      const current = deckRef.current;
+      if (!current) return;
       if (opts?.recordUndo !== false) {
-        setUndoStack((u) => [...u.slice(-29), deck]);
+        setUndoStack((u) => [...u.slice(-29), current]);
         setRedoStack([]);
       }
       const updated: Deck = {
-        ...updater(deck),
+        ...updater(current),
         updatedAt: new Date().toISOString(),
       };
+      deckRef.current = updated;
       setDeckState(updated);
       setActiveSlideIndex((idx) => Math.min(idx, Math.max(0, updated.slides.length - 1)));
       scheduleSave(updated);
     },
-    [deck, scheduleSave],
+    [scheduleSave],
   );
 
   const updateSlide = useCallback(
@@ -199,23 +203,31 @@ export function useDeckStore(host: HostPort | null) {
     [],
   );
 
-  // Lazily resolve presigned image URLs keyed strictly by (slideId, asset) to avoid stale ghosts on delete/undo
+  // Lazily resolve presigned image URLs for both slide.image and inserted element.image refs
   useEffect(() => {
     if (!host || !deck) return;
     let cancelled = false;
+    const resolveRef = async (ownerId: string, img?: SlideImageRef) => {
+      if (!img) return;
+      const key = imageRefKey(ownerId, img);
+      if (!key || imagePreviewCache[key] || resolvingKeysRef.current.has(key)) return;
+      resolvingKeysRef.current.add(key);
+      try {
+        const url = await host.resolveImagePreviewUrl(img);
+        if (!cancelled && url) {
+          setImagePreviewCache((prev) => ({ ...prev, [key]: url }));
+        }
+      } finally {
+        resolvingKeysRef.current.delete(key);
+      }
+    };
     const resolveAll = async () => {
       for (const slide of deck.slides) {
-        if (!slide.image) continue;
-        const key = imageRefKey(slide.id, slide.image);
-        if (!key || imagePreviewCache[key] || resolvingKeysRef.current.has(key)) continue;
-        resolvingKeysRef.current.add(key);
-        try {
-          const url = await host.resolveImagePreviewUrl(slide.image);
-          if (!cancelled && url) {
-            setImagePreviewCache((prev) => ({ ...prev, [key]: url }));
+        await resolveRef(slide.id, slide.image);
+        for (const el of slide.elements ?? []) {
+          if (el.kind === "image" && el.image) {
+            await resolveRef(el.id, el.image);
           }
-        } finally {
-          resolvingKeysRef.current.delete(key);
         }
       }
     };
@@ -225,21 +237,27 @@ export function useDeckStore(host: HostPort | null) {
     };
   }, [host, deck, imagePreviewCache]);
 
-  const setSlidePreviewUrl = useCallback((slideId: string, img: SlideImageRef, url: string) => {
-    const key = imageRefKey(slideId, img);
+  const setSlidePreviewUrl = useCallback((ownerId: string, img: SlideImageRef, url: string) => {
+    const key = imageRefKey(ownerId, img);
     if (key) {
       setImagePreviewCache((prev) => ({ ...prev, [key]: url }));
     }
   }, []);
 
-  // Derive active per-slide map strictly from current slide.image refs
+  // Derive active per-slide & per-element maps strictly from current image refs
   const imagePreviewUrls: Record<string, string> = {};
+  const elementImageUrls: Record<string, string> = {};
   if (deck) {
     for (const slide of deck.slides) {
-      if (!slide.image) continue;
-      const key = imageRefKey(slide.id, slide.image);
-      if (imagePreviewCache[key]) {
-        imagePreviewUrls[slide.id] = imagePreviewCache[key];
+      if (slide.image) {
+        const key = imageRefKey(slide.id, slide.image);
+        if (imagePreviewCache[key]) imagePreviewUrls[slide.id] = imagePreviewCache[key];
+      }
+      for (const el of slide.elements ?? []) {
+        if (el.kind === "image" && el.image) {
+          const key = imageRefKey(el.id, el.image);
+          if (imagePreviewCache[key]) elementImageUrls[el.id] = imagePreviewCache[key];
+        }
       }
     }
   }
@@ -269,6 +287,7 @@ export function useDeckStore(host: HostPort | null) {
     imageModels,
     recordCu,
     imagePreviewUrls,
+    elementImageUrls,
     setSlidePreviewUrl,
     saveStatus,
   };

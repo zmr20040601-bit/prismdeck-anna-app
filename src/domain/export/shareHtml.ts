@@ -212,6 +212,7 @@ function renderFreeElementHtml(
   theme: ThemeConfig,
   slideW: number,
   slideH: number,
+  resolvedImages: Record<string, string>,
 ): string {
   const pct = (n: number, base: number) => `${((n / base) * 100).toFixed(4)}%`;
   const pos = `position:absolute;left:${pct(el.x, slideW)};top:${pct(el.y, slideH)};width:${pct(el.w, slideW)};height:${pct(el.h, slideH)};box-sizing:border-box;`;
@@ -238,8 +239,11 @@ function renderFreeElementHtml(
   if (el.kind === "chart" && el.chart) {
     return `<div style="${pos}">${renderChartSvgHtml({ id: el.id, kind: "chart", x: el.x, y: el.y, w: el.w, h: el.h, chart: el.chart, palette: theme.chartPalette, ink: el.color ?? theme.ink, muted: theme.muted, surface: el.fill ?? theme.surface, border: el.stroke ?? theme.border })}</div>`;
   }
-  if (el.kind === "image" && el.image?.url) {
-    return `<div style="${pos}border-radius:10px;overflow:hidden;"><img src="${escapeHtml(el.image.url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;"/></div>`;
+  if (el.kind === "image") {
+    const src = resolvedImages[el.id] ?? el.image?.url;
+    if (src) {
+      return `<div style="${pos}border-radius:10px;overflow:hidden;"><img src="${escapeHtml(src)}" alt="${escapeHtml(el.image?.caption ?? "")}" style="width:100%;height:100%;object-fit:cover;display:block;"/></div>`;
+    }
   }
   if (el.kind === "video") {
     return `<div style="${pos}border-radius:10px;border:1px solid ${theme.border};background:${theme.surface};color:${theme.ink};display:flex;align-items:center;justify-content:center;font-size:1.2cqw;padding:0.5em;">▶ ${escapeHtml(el.videoLabel || "Video")}</div>`;
@@ -262,7 +266,7 @@ export function buildShareHtml(
           .map((b) => renderBoxHtml(b, resolvedImages, slide.id, dims.w, dims.h))
           .join("") +
         (slide.elements ?? [])
-          .map((el) => renderFreeElementHtml(el, theme, dims.w, dims.h))
+          .map((el) => renderFreeElementHtml(el, theme, dims.w, dims.h, resolvedImages))
           .join("");
       const citations = slide.citationIds
         .map((cid) => deck.sources.find((s) => s.id === cid))

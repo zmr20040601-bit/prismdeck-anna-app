@@ -222,4 +222,46 @@ describe("1:1 native-chart PPTX exporter & connect-src-none share HTML publisher
     expect(html).toContain("零模板束缚的自由构图");
     expect(html).toContain("<svg");
   });
+
+  it("publishDeckShare packs inserted APS image elements (el.kind === 'image') into share HTML", async () => {
+    const deck = createDemoDeck("zh-CN");
+    deck.slides[0].elements = [
+      {
+        id: "el-aps-img",
+        kind: "image",
+        x: 7,
+        y: 1.8,
+        w: 4.5,
+        h: 3.2,
+        image: { source: "aps", apsPath: "assets/d1/photo.png", caption: "插入的局部图" },
+      },
+    ];
+    let uploadedHtml = "";
+    const uploadedPaths: string[] = [];
+    const mockHost = {
+      uploadFileBytes: vi.fn(async (path: string, bytes: Uint8Array) => {
+        uploadedPaths.push(path);
+        if (path.endsWith("/index.html")) {
+          uploadedHtml = new TextDecoder().decode(bytes);
+        }
+        return { path, etag: "e1", sizeBytes: bytes.byteLength };
+      }),
+      sharePublish: vi.fn(async (args) => ({
+        pubId: "pub_elimg",
+        url: "https://shares.anna.page/s/pub_elimg/",
+        version: 1,
+        entry: args.entry,
+      })),
+    } as unknown as HostPort;
+
+    await publishDeckShare(mockHost, deck, theme, {
+      imageResolver: async () => ({
+        dataUri: "data:image/png;base64,iVBORw0KGgo=",
+        mimeType: "image/png",
+      }),
+    });
+
+    expect(uploadedPaths.some((p) => p.includes("img-1-el-1.png"))).toBe(true);
+    expect(uploadedHtml).toContain("./img-1-el-1.png");
+  });
 });

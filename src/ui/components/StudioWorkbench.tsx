@@ -2013,13 +2013,17 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             )}
           </div>
 
-          {/* Floating Monochrome Obsidian AI Trigger Pill (⌘J) */}
+          {/* Floating Monochrome Obsidian AI Trigger Pill (⌘J) — shifts left of any open side drawer so never obscured */}
           {drawer !== "ai" && (
             <button
               type="button"
               onClick={() => setDrawer("ai")}
-              className="cir-btn absolute bottom-14 right-5 z-30"
-              style={{ height: 40, padding: "0 16px 0 12px" }}
+              className="cir-btn absolute bottom-14 z-30 transition-all duration-200"
+              style={{
+                height: 40,
+                padding: "0 16px 0 12px",
+                right: drawer ? 356 : 20,
+              }}
               title="⌘J"
             >
               <PrismMark size={20} animated={false} />

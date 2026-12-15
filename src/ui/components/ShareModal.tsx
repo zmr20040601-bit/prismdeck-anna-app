@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Globe, RefreshCw, Trash2, X } from "lucide-react";
 import type { ShareRecord } from "../../domain/schema/deck";
 import type { CorsBlockedSlide } from "../../adapters/pptxExporter";
@@ -31,6 +31,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const isEn = locale === "en";
   const [copyState, setCopyState] = useState<"idle" | "copied" | "select">("idle");
   const urlInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const copyUrl = async () => {
     if (!share?.url) return;
@@ -78,7 +86,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
         className="w-full max-w-lg overflow-hidden rounded-[22px] border"
         style={{
