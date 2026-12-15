@@ -2356,7 +2356,13 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           <button
                             key={th.id}
                             type="button"
-                            onClick={() => onMutateDeck((prev) => ({ ...prev, themeId: th.id }))}
+                            onClick={() =>
+                              onMutateDeck((prev) => ({
+                                ...prev,
+                                themeId: th.id,
+                                fontPreset: th.recommendedFont ?? prev.fontPreset,
+                              }))
+                            }
                             data-selected={sel}
                             className="cir-card flex cursor-pointer items-center gap-2 p-2 text-left text-[11.5px]"
                             style={{ borderRadius: 11 }}

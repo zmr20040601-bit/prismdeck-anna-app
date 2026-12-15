@@ -433,8 +433,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               box.shape === "ellipse"
                 ? "9999px"
                 : box.radiusIn
-                  ? `${Math.round(box.radiusIn * 72)}px`
+                  ? `${((box.radiusIn / dims.w) * 100).toFixed(3)}cqw`
                   : undefined,
+            opacity: box.opacity,
             pointerEvents: "none",
           }}
         />
@@ -626,9 +627,35 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               className="h-full w-full object-cover"
             />
           ) : (
-            <span style={{ fontSize: "1.15cqw" }} className="px-3 text-center font-medium">
-              {box.placeholderLabel}
-            </span>
+            <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
+              <svg
+                viewBox="0 0 320 220"
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                aria-hidden="true"
+              >
+                <circle cx="235" cy="68" r="78" fill={theme.accent} fillOpacity="0.16" />
+                <circle cx="92" cy="175" r="95" fill={theme.chartPalette[1] ?? theme.accent} fillOpacity="0.12" />
+                <path
+                  d="M 0 185 Q 95 110 175 152 T 320 118 L 320 220 L 0 220 Z"
+                  fill={theme.accent}
+                  fillOpacity="0.22"
+                />
+                <circle cx="235" cy="68" r="24" fill={theme.accent} fillOpacity="0.72" />
+              </svg>
+              {interactive && (
+                <span
+                  style={{
+                    fontSize: "1.1cqw",
+                    background: theme.surface,
+                    color: theme.ink,
+                    border: `1px solid ${theme.border}`,
+                  }}
+                  className="relative z-10 rounded-full px-3 py-1 font-medium shadow-sm"
+                >
+                  {box.placeholderLabel}
+                </span>
+              )}
+            </div>
           )}
         </div>
       );

@@ -141,13 +141,14 @@ function renderBoxHtml(
       box.shape === "ellipse"
         ? "9999px"
         : box.radiusIn
-          ? `${Math.round(box.radiusIn * 72)}px`
+          ? `${((box.radiusIn / slideW) * 100).toFixed(3)}cqw`
           : "0px";
     const bg = box.fill ? `background:${box.fill};` : "";
     const border = box.stroke
       ? `border:${box.strokeWidthPt ?? 1}px solid ${box.stroke};`
       : "";
-    return `<div style="${posStyle}${bg}${border}border-radius:${radius};"></div>`;
+    const op = typeof box.opacity === "number" ? `opacity:${box.opacity};` : "";
+    return `<div style="${posStyle}${bg}${border}${op}border-radius:${radius};"></div>`;
   }
 
   if (box.kind === "text") {

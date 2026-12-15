@@ -75,14 +75,24 @@ export async function exportDeckToPptxBytes(
             : box.shape === "ellipse"
               ? pptx.ShapeType.ellipse
               : pptx.ShapeType.rect;
+        const transparency =
+          typeof box.opacity === "number"
+            ? Math.max(0, Math.min(95, Math.round((1 - box.opacity) * 100)))
+            : undefined;
         pptSlide.addShape(shapeName, {
           x: box.x,
           y: box.y,
           w: box.w,
           h: Math.max(0.015, box.h),
-          fill: box.fill ? { color: hexNoHash(box.fill) } : undefined,
+          fill: box.fill
+            ? { color: hexNoHash(box.fill), ...(transparency ? { transparency } : {}) }
+            : undefined,
           line: box.stroke
-            ? { color: hexNoHash(box.stroke), pt: box.strokeWidthPt ?? 1 }
+            ? {
+                color: hexNoHash(box.stroke),
+                pt: box.strokeWidthPt ?? 1,
+                ...(transparency ? { transparency } : {}),
+              }
             : { type: "none" },
           rectRadius: box.shape === "roundRect" ? (box.radiusIn ?? 0.1) : undefined,
         });

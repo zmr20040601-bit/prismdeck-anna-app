@@ -182,6 +182,14 @@ export type ThemeCategory =
 
 export type ThemeMood = "minimal" | "dark" | "warm";
 
+export type DesignSystem =
+  | "swiss"
+  | "editorial-split"
+  | "keynote-spotlight"
+  | "bauhaus-bold"
+  | "zen-gallery"
+  | "telemetry-hud";
+
 export interface ThemeConfig {
   id: string;
   name: string;
@@ -198,6 +206,7 @@ export interface ThemeConfig {
   isCustom?: boolean;
   category?: ThemeCategory;
   mood?: ThemeMood;
+  designSystem?: DesignSystem;
   recommendedFont?: FontPreset;
   tagline?: string;
   taglineZh?: string;

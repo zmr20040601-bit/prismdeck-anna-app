@@ -75,4 +75,36 @@ describe("single-source 16:9 layout engine & slide linter", () => {
     const afterFix = computeSlideLayout(fixed, theme, deck.density);
     expect(afterFix.overflowWarnings).toHaveLength(0);
   });
+
+  it("all 6 DesignSystems produce distinct visual architectures and stay strictly within 16:9 bounds", () => {
+    const sampleThemes = [
+      BUILT_IN_THEMES.find((t) => t.designSystem === "swiss")!,
+      BUILT_IN_THEMES.find((t) => t.designSystem === "editorial-split")!,
+      BUILT_IN_THEMES.find((t) => t.designSystem === "keynote-spotlight")!,
+      BUILT_IN_THEMES.find((t) => t.designSystem === "bauhaus-bold")!,
+      BUILT_IN_THEMES.find((t) => t.designSystem === "zen-gallery")!,
+      BUILT_IN_THEMES.find((t) => t.designSystem === "telemetry-hud")!,
+    ];
+
+    const coverSignatures = new Set<string>();
+    const coverSlide = createEmptySlide("cover");
+
+    for (const th of sampleThemes) {
+      for (const layout of ALL_LAYOUTS) {
+        const s = createEmptySlide(layout);
+        const { boxes } = computeSlideLayout(s, th, "presenting", 2);
+        for (const box of boxes) {
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.w).toBeLessThanOrEqual(SLIDE_W + 0.02);
+          expect(box.y + box.h).toBeLessThanOrEqual(SLIDE_H + 0.02);
+        }
+      }
+      const { boxes } = computeSlideLayout(coverSlide, th, "presenting", 1);
+      coverSignatures.add(boxes.map((b) => b.id).join(","));
+    }
+
+    // All 6 DesignSystems must emit genuinely different cover architectures
+    expect(coverSignatures.size).toBe(6);
+  });
 });
