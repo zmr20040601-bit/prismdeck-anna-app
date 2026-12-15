@@ -334,4 +334,22 @@ describe("Final review regression suite (Critical 1-4 & Important 1-7)", () => {
       host.llmComplete({ messages: [{ role: "user", content: "hi" }], maxTokens: 2048 }),
     ).rejects.toThrow(/Mandatory reasoning model/);
   });
+
+  it("Clicking Use This Style after selecting a visual style (e.g. obsidian-tech) keeps that style instead of resetting to swiss-editorial", () => {
+    const host = createStandaloneHost();
+    host.locale = "zh-CN";
+    render(<App initialHost={host} />);
+
+    // Select 深邃科技暗黑 (obsidian-tech)
+    const darkCard = screen.getByRole("button", { name: /深邃科技暗黑/ });
+    fireEvent.click(darkCard);
+    expect(darkCard.getAttribute("data-selected")).toBe("true");
+
+    // Click 套用同款风格 on the right preview stage
+    fireEvent.click(screen.getByRole("button", { name: /套用同款风格/ }));
+
+    // 深邃科技暗黑 MUST remain selected (not jump back to 瑞士编辑部)
+    expect(screen.getByRole("button", { name: /深邃科技暗黑/ }).getAttribute("data-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: /瑞士编辑部/ }).getAttribute("data-selected")).toBe("false");
+  });
 });

@@ -782,10 +782,12 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     );
   };
 
-  const applyTemplateToComposer = (meta: ShowcaseMeta) => {
+  const applyTemplateToComposer = (meta: ShowcaseMeta, overrideThemeId?: string) => {
     setNavView("create");
-    setTopic(isEn ? meta.promptSeedEn : meta.promptSeedZh);
-    setThemeId(meta.themeId);
+    if (!overrideThemeId || !topic.trim()) {
+      setTopic(isEn ? meta.promptSeedEn : meta.promptSeedZh);
+    }
+    setThemeId(overrideThemeId ?? meta.themeId);
     setStageShowcaseId(meta.id);
     setStageSlideIdx(0);
     setStageFollowTheme(true);
@@ -1680,7 +1682,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => applyTemplateToComposer(activeStageEntry.item)}
+                      onClick={() => applyTemplateToComposer(activeStageEntry.item, stageTheme.id)}
                       className="cir-btn cir-btn-sm flex-1"
                     >
                       <span>{isEn ? "Use This Style" : "套用同款风格"}</span>
@@ -1859,6 +1861,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       onSelect={() => {
                         setThemeId(th.id);
                         setStageFollowTheme(true);
+                        const matchingShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === th.id);
+                        if (matchingShowcase) {
+                          setStageShowcaseId(matchingShowcase.id);
+                          setStageSlideIdx(0);
+                        }
                       }}
                     />
                   ))}
@@ -2021,6 +2028,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         onSelect={() => {
                           setThemeId(th.id);
                           setStageFollowTheme(true);
+                          const matchingShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === th.id);
+                          if (matchingShowcase) {
+                            setStageShowcaseId(matchingShowcase.id);
+                            setStageSlideIdx(0);
+                          }
                           setNavView("create");
                         }}
                       />

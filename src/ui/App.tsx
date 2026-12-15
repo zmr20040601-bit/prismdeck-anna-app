@@ -167,7 +167,15 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     setTruncatedOutline(null);
     setExportCorsBlocked([]);
     const demo = createShowcaseDeck(showcaseId, locale);
-    store.openDeck(overrideThemeId ? { ...demo, themeId: overrideThemeId } : demo);
+    store.openDeck(
+      overrideThemeId
+        ? {
+            ...demo,
+            themeId: overrideThemeId,
+            fontPreset: getThemeById(overrideThemeId).recommendedFont ?? demo.fontPreset,
+          }
+        : demo,
+    );
   };
 
   const handleTranscribeAudio = useCallback(
