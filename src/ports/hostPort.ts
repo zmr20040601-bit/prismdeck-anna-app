@@ -1,8 +1,25 @@
 import type { CitationItem, SlideImageRef } from "../domain/schema/deck";
 
+export type LlmContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
 export interface LlmMessage {
   role: "system" | "user" | "assistant";
-  content: string;
+  content: string | LlmContentBlock[];
+}
+
+export interface AiChatAttachment {
+  id: string;
+  kind: "image" | "document";
+  name: string;
+  mimeType: string;
+  /** Raw base64 (no data: prefix) for image vision blocks */
+  dataBase64?: string;
+  /** Data URL for local thumbnail rendering */
+  previewUrl?: string;
+  /** Extracted text excerpt for document files */
+  docExcerpt?: string;
 }
 
 export interface LlmResult {

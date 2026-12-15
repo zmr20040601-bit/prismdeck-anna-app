@@ -536,24 +536,37 @@ export interface FreeformAgentResult {
   deletedSlideIds: string[];
 }
 
+export interface FreeformAgentAttachments {
+  imageNames?: string[];
+  docExcerpts?: Array<{ name: string; excerpt: string }>;
+}
+
 export function buildFreeformAgentPrompt(
   deck: Deck,
   activeSlideIndex: number,
   instruction: string,
   locale: "zh-CN" | "en",
+  attachments?: FreeformAgentAttachments,
 ): { systemPrompt: string; userPrompt: string } {
   const safeIdx = Math.min(activeSlideIndex, Math.max(0, deck.slides.length - 1));
   const activeSlide = deck.slides[safeIdx];
   const themeIds = BUILT_IN_THEMES.map((t) => `${t.id}(${t.nameZh})`).join(", ");
+  const hasImages = (attachments?.imageNames?.length ?? 0) > 0;
+  const hasDocs = (attachments?.docExcerpts?.length ?? 0) > 0;
 
   const systemPrompt = [
-    "You are PrismDeck's omnipotent presentation designer & editor. You have full freedom to fulfill ANY user request on the current slide or entire deck.",
+    "You are PrismDeck's omnipotent presentation designer & multimodal analyst. You have full freedom to fulfill ANY user request on the current slide, entire deck, or attached images/documents.",
     "Return ONLY valid minified JSON with no markdown fences.",
     "You can combine any of these capabilities in one JSON object:",
-    '1. "reply": concise 1-sentence confirmation in the user\'s language.',
+    '1. "reply": clear, helpful response in the user\'s language (concise 1–2 sentences for edits, or structured key takeaways when analyzing an attached image/document).',
     '2. "deckPatch" (optional): {"title"?:string, "themeId"?:string, "customBrandHex"?:"#RRGGBB", "fontPreset"?:"sans"|"serif"|"geometric"|"mono", "density"?:"big-bold"|"presenting"|"reading", "aspectRatio"?:"16:9"|"9:16", "allTransitions"?:"none"|"fade"|"slide"|"zoom"|"lift"}.',
     '3. "updatedSlides" (optional): array of full updated SlideAST objects (preserve each slide\'s exact "id"; you may change layout — including "freeform" for unconstrained custom composition — bgOverride, title, subtitle, bullets, metrics, table, chart, timeline steps, callout, takeaway, speakerNotes, transition, or add/edit "elements" [{id,kind:"text"|"shape"|"chart",x,y,w,h,text,fontSizePt,bold,align,valign,lineHeight,fill,color,stroke,strokeWidthPt,opacity,radiusIn,shapeType,chart}]).',
     "If the request includes [CIRCLED_REGION], surgically edit ONLY the circled fields/elements (or add a new element inside those inch coordinates if the circled area is blank) while preserving every uncircled field/element on the slide verbatim.",
+    ...(hasImages || hasDocs
+      ? [
+          "Multimodal attachments rule: inspect the attached image(s)/document(s) carefully. If the user asks to analyze/explain/summarize them without modifying slides, put your full analysis in \"reply\" and leave updatedSlides/addedSlides empty. If the user asks to extract data, recreate a chart/table, mimic a reference slide's visual style/colors, or turn the attachment into slide content, apply those changes directly via deckPatch / updatedSlides / addedSlides and summarize what you did in \"reply\".",
+        ]
+      : []),
     '4. "addedSlides" (optional): [{"afterIndex": number, "slide": SlideAST}] to insert brand-new slides.',
     '5. "deletedSlideIds" (optional): array of slide ids to remove (never delete all slides).',
     `Valid layouts: freeform, ${ALL_LAYOUTS.join(", ")}.`,
@@ -565,6 +578,21 @@ export function buildFreeformAgentPrompt(
     .map((s, i) => `${i + 1}. [${s.id}] (${s.layout}) ${s.title}`)
     .join("\n");
 
+  const attachmentLines: string[] = [];
+  if (hasImages) {
+    attachmentLines.push(
+      `Attached Images (${attachments!.imageNames!.length}): ${attachments!.imageNames!.join(", ")} — provided as vision blocks alongside this message.`,
+    );
+  }
+  if (hasDocs) {
+    attachmentLines.push(
+      "Attached Document Excerpts:\n" +
+        attachments!.docExcerpts!
+          .map((d) => `[File: ${d.name}]\n${d.excerpt.slice(0, 2400)}`)
+          .join("\n\n"),
+    );
+  }
+
   const userPrompt = [
     "[PRISMDECK_FREEFORM_AGENT]",
     `Deck Title: ${deck.title} | Theme: ${deck.themeId} | Font: ${deck.fontPreset ?? "sans"} | Density: ${deck.density} | Ratio: ${deck.aspectRatio ?? "16:9"}`,
@@ -574,6 +602,7 @@ export function buildFreeformAgentPrompt(
     "",
     "Active Slide Full JSON:",
     JSON.stringify(activeSlide),
+    ...(attachmentLines.length > 0 ? ["", ...attachmentLines] : []),
     "",
     `User Request: ${instruction.trim()}`,
   ].join("\n");

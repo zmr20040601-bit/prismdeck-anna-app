@@ -46,7 +46,12 @@ import {
   exportDeckToPrintPdf,
 } from "../adapters/multiFormatExporter";
 import { publishDeckShare } from "../adapters/sharePublisher";
-import type { EntryPayload, HostPort } from "../ports/hostPort";
+import type {
+  AiChatAttachment,
+  EntryPayload,
+  HostPort,
+  LlmContentBlock,
+} from "../ports/hostPort";
 import { getStrings, type UiLocale } from "./i18n/strings";
 import { useDeckStore } from "./state/useDeckStore";
 import { CreationHub, type CreationRequest } from "./components/CreationHub";
@@ -508,33 +513,78 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     }
   };
 
-  const handleFreeformAiCommand = async (instruction: string): Promise<string> => {
-    if (!host || !store.deck || !instruction.trim()) return "";
+  const handleFreeformAiCommand = async (
+    instruction: string,
+    attachments: AiChatAttachment[] = [],
+  ): Promise<string> => {
+    const cleanInstruction = instruction.trim();
+    if (!host || !store.deck || (!cleanInstruction && attachments.length === 0)) return "";
     const deckSnap = store.deck;
     const clampedIdx = Math.min(store.activeSlideIndex, Math.max(0, deckSnap.slides.length - 1));
     setIsGenerating(true);
     setErrorMessage(null);
     try {
+      const imageAtts = attachments.filter((a) => a.kind === "image" && a.dataBase64);
+      const docAtts = attachments.filter((a) => a.kind === "document" && a.docExcerpt);
+      const effectiveInstruction =
+        cleanInstruction ||
+        (locale === "en"
+          ? "Analyze the attached image(s)/file(s) and explain the key takeaways or how to integrate them into this slide."
+          : "请详细分析我上传的图片/文件内容，提炼关键信息，并说明如何融入当前演示文稿。");
+
       const { systemPrompt, userPrompt } = buildFreeformAgentPrompt(
         deckSnap,
         clampedIdx,
-        instruction,
+        effectiveInstruction,
         locale,
+        attachments.length > 0
+          ? {
+              imageNames: imageAtts.map((a) => a.name),
+              docExcerpts: docAtts.map((a) => ({ name: a.name, excerpt: a.docExcerpt! })),
+            }
+          : undefined,
       );
+
+      const messageContent: string | LlmContentBlock[] =
+        imageAtts.length > 0
+          ? [
+              { type: "text", text: userPrompt },
+              ...imageAtts.map(
+                (a): LlmContentBlock => ({
+                  type: "image",
+                  data: a.dataBase64!,
+                  mimeType: a.mimeType || "image/png",
+                }),
+              ),
+            ]
+          : userPrompt;
+
       const res = await host.llmComplete({
         systemPrompt,
-        messages: [{ role: "user", content: userPrompt }],
+        messages: [{ role: "user", content: messageContent }],
         maxTokens: 4096,
         temperature: 0.35,
       });
       store.recordCu({
-        action: `AI Agent (Slide ${clampedIdx + 1})`,
+        action:
+          imageAtts.length > 0
+            ? `AI Vision (${imageAtts.length} img · Slide ${clampedIdx + 1})`
+            : `AI Agent (Slide ${clampedIdx + 1})`,
         model: res.model,
         inputTokens: res.inputTokens,
         outputTokens: res.outputTokens,
         cu: res.quotaConsumed,
       });
-      const ops = parseFreeformAgentResponse(res.text, deckSnap, clampedIdx);
+
+      let ops: ReturnType<typeof parseFreeformAgentResponse>;
+      try {
+        ops = parseFreeformAgentResponse(res.text, deckSnap, clampedIdx);
+      } catch {
+        // Vision/analysis replies may occasionally arrive as plain prose instead of JSON; surface cleanly
+        const prose = res.text.trim();
+        if (prose) return prose;
+        throw new Error(locale === "en" ? "Empty AI response." : "AI 未返回有效内容，请重试。");
+      }
 
       const applySingleSlideInline = ops.updatedSlides.length === 1;
       const hasImmediateMutation = Boolean(

@@ -271,4 +271,61 @@ describe("Anna Host API adapter & APS asset durability", () => {
       expect.objectContaining({ audioUrl: "https://r2.example/voice.wav" }),
     );
   });
+
+  it("llmComplete passes multimodal image blocks and auto-recovers with vision modelPreferences on APP_MODEL_NOT_VISION_CAPABLE", async () => {
+    const completeMock = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: "APP_MODEL_NOT_VISION_CAPABLE",
+        message: "Selected model does not support vision inputs",
+      })
+      .mockResolvedValueOnce({
+        role: "assistant",
+        content: { type: "text", text: '{"reply":"图中 Q3 营收同比增长 42%。"}' },
+        model: "google/gemini-2.5-flash",
+        stopReason: "endTurn",
+        usage: { inputTokens: 420, outputTokens: 40, totalTokens: 460 },
+        _meta: { quotaConsumed: 0.4 },
+      });
+
+    const fakeRuntime = {
+      theme: "light" as const,
+      locale: "zh-CN",
+      entryPayload: null,
+      onThemeChange: () => () => {},
+      onLocaleChange: () => () => {},
+      on: () => () => {},
+      window: { set_title: vi.fn(async () => ({})) },
+      llm: { complete: completeMock, stream: vi.fn(), catalog: vi.fn() },
+      web: {},
+      image: {},
+      storage: {},
+      files: {},
+      share: {},
+    };
+
+    const host = createAnnaHostAdapter(fakeRuntime);
+    const res = await host.llmComplete({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "分析这张图表" },
+            { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+          ],
+        },
+      ],
+    });
+    expect(res.text).toContain("42%");
+    expect(completeMock).toHaveBeenCalledTimes(2);
+    expect(completeMock.mock.calls[0][0].messages[0].content).toEqual([
+      { type: "text", text: "分析这张图表" },
+      { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+    ]);
+    expect(completeMock.mock.calls[1][0]).toEqual(
+      expect.objectContaining({
+        modelPreferences: expect.objectContaining({ hints: expect.any(Array) }),
+      }),
+    );
+  });
 });

@@ -364,4 +364,58 @@ describe("Final review regression suite (Critical 1-4 & Important 1-7)", () => {
     fireEvent.click(screen.getByRole("button", { name: /瑞士编辑部/ }));
     expect(textarea.value).toBe("我司 2026 年度校园招聘方案");
   });
+
+  it("AI Assistant drawer supports attaching an image and sending multimodal vision blocks to llmComplete", async () => {
+    const llmCompleteSpy = vi.fn(async (_args: { messages: Array<{ content: unknown }> }) => ({
+      text: JSON.stringify({
+        reply: "已识别截图中的漏斗转化率数据：首月留存 68%，建议放入第 2 页指标卡。",
+      }),
+      model: "gemini-2.5-flash",
+      stopReason: "endTurn",
+      inputTokens: 320,
+      outputTokens: 60,
+      quotaConsumed: 0.5,
+    }));
+    const host = {
+      ...createStandaloneHost({ locale: "zh-CN" }),
+      llmComplete: llmCompleteSpy,
+    };
+    render(<App initialHost={host} />);
+
+    // Open demo deck into Studio
+    fireEvent.click(screen.getByRole("button", { name: /查看完整示例/ }));
+
+    // Open right-side AI Assistant drawer
+    fireEvent.click(screen.getByRole("button", { name: /AI 助手/ }));
+
+    // Attach an image file to the AI Assistant input
+    const fileInput = screen.getByLabelText("导入图片或文档") as HTMLInputElement;
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], "funnel-chart.png", {
+      type: "image/png",
+    });
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
+
+    // Wait for FileReader attachment chip to render
+    await waitFor(() => {
+      expect(screen.getByText("funnel-chart.png")).toBeTruthy();
+    });
+
+    // Click Send with image only (no typed text required)
+    fireEvent.click(screen.getByRole("button", { name: /发送/ }));
+
+    await waitFor(() => {
+      expect(llmCompleteSpy).toHaveBeenCalledTimes(1);
+    });
+    const sentMsg = llmCompleteSpy.mock.calls[0][0].messages[0];
+    expect(Array.isArray(sentMsg.content)).toBe(true);
+    expect(sentMsg.content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "image", mimeType: "image/png" }),
+      ]),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/首月留存 68%/)).toBeTruthy();
+    });
+  });
 });

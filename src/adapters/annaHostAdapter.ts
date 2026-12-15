@@ -104,12 +104,33 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
     { hints: [{ name: "qwen" }, { name: "deepseek" }, { name: "gpt-4o-mini" }] },
   ];
 
+  const VISION_FALLBACK_PREFS_LIST: Array<{ hints: Array<{ name: string }> }> = [
+    { hints: [{ name: "gemini-2.5-flash" }, { name: "gemini" }, { name: "gpt-4o" }, { name: "claude" }] },
+    { hints: [{ name: "gpt-4o-mini" }, { name: "claude-sonnet" }, { name: "qwen-vl" }] },
+  ];
+
   const isUpstreamModelUnavailable = (err: unknown): boolean => {
     const msg = err instanceof Error ? err.message : String(err ?? "");
     return /OpenAIModelNotFoundError|no longer available|no provider serves this model|model_not_found|Error code:\s*404/i.test(
       msg,
     );
   };
+
+  const isVisionUnsupported = (err: unknown): boolean => {
+    const code = err instanceof HostApiError ? err.code : "";
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    return (
+      code === "APP_MODEL_NOT_VISION_CAPABLE" ||
+      /APP_MODEL_NOT_VISION_CAPABLE|not vision|vision_not_supported|does not support image|multimodal/i.test(
+        msg,
+      )
+    );
+  };
+
+  const hasImageBlock = (msgs: LlmMessage[]): boolean =>
+    msgs.some(
+      (m) => Array.isArray(m.content) && m.content.some((b) => b.type === "image"),
+    );
 
   const formatModelUnavailableError = (err: HostApiError): HostApiError =>
     new HostApiError(
@@ -252,17 +273,29 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         return await invokeOnce(activeFallbackPrefs);
       } catch (err) {
         const norm = normalizeError(err);
-        if (!isUpstreamModelUnavailable(norm)) throw norm;
-        for (const prefs of FALLBACK_PREFS_LIST) {
-          if (prefs === activeFallbackPrefs) continue;
+        const needVision = hasImageBlock(messages) && isVisionUnsupported(norm);
+        const needModelFallback = isUpstreamModelUnavailable(norm);
+        if (!needVision && !needModelFallback) throw norm;
+        const candidates = needVision ? VISION_FALLBACK_PREFS_LIST : FALLBACK_PREFS_LIST;
+        for (const prefs of candidates) {
+          if (!needVision && prefs === activeFallbackPrefs) continue;
           try {
             const recovered = await invokeOnce(prefs);
-            activeFallbackPrefs = prefs;
+            if (!needVision) activeFallbackPrefs = prefs;
             return recovered;
           } catch (fbErr) {
             const fbNorm = normalizeError(fbErr);
-            if (!isUpstreamModelUnavailable(fbNorm)) throw fbNorm;
+            if (!isUpstreamModelUnavailable(fbNorm) && !(needVision && isVisionUnsupported(fbNorm))) {
+              throw fbNorm;
+            }
           }
+        }
+        if (needVision) {
+          throw new HostApiError(
+            "APP_MODEL_NOT_VISION_CAPABLE",
+            "当前默认模型不支持图片识别，请先在 Anna 设置中切换支持视觉的模型（如 Gemini / GPT-4o / Claude）后重试。",
+            norm.details,
+          );
         }
         throw formatModelUnavailableError(norm);
       }

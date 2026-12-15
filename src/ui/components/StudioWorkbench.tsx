@@ -15,10 +15,12 @@ import {
   ChevronRight,
   Copy,
   Download,
+  FileText,
   Film,
   ImagePlus,
   LayoutGrid,
   Palette,
+  Paperclip,
   PenTool,
   Play,
   Plus,
@@ -65,6 +67,7 @@ import {
   parseUploadedFile,
 } from "../../adapters/fileParsers";
 import type { CorsBlockedSlide } from "../../adapters/pptxExporter";
+import type { AiChatAttachment } from "../../ports/hostPort";
 import {
   DENSITY_LABELS,
   LAYOUT_LABELS,
@@ -110,7 +113,7 @@ interface StudioWorkbenchProps {
   onImportCorsImages: (slides: CorsBlockedSlide[]) => void;
   onOpenImagePicker: (mode?: "layout" | "element") => void;
   onRunBatchAnnotations: () => void;
-  onFreeformAiCommand: (instruction: string) => Promise<string>;
+  onFreeformAiCommand: (instruction: string, attachments?: AiChatAttachment[]) => Promise<string>;
   onContinueStream: () => void;
   onSpeakNotes?: (text: string) => Promise<string>;
   onGenerateQaCoach?: (audience: string) => Promise<QaDefenseItem[]>;
@@ -123,6 +126,77 @@ interface ChatTurn {
   id: string;
   role: "user" | "assistant";
   text: string;
+  attachments?: AiChatAttachment[];
+}
+
+async function readImageFileForVision(file: File): Promise<AiChatAttachment> {
+  const allowedMimes = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/svg+xml",
+  ]);
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Failed to read image file"));
+    reader.readAsDataURL(file);
+  });
+
+  // Downscale large images (>350KB) client-side so vision calls stay fast & well under 20MB
+  let finalDataUrl = rawDataUrl;
+  let mimeType = allowedMimes.has(file.type) ? file.type : "image/png";
+  if (
+    file.size > 350_000 &&
+    typeof document !== "undefined" &&
+    typeof Image !== "undefined" &&
+    file.type !== "image/svg+xml" &&
+    file.type !== "image/gif"
+  ) {
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error("decode timeout")), 1500);
+        const el = new Image();
+        el.onload = () => {
+          window.clearTimeout(timer);
+          resolve(el);
+        };
+        el.onerror = () => {
+          window.clearTimeout(timer);
+          reject(new Error("decode failed"));
+        };
+        el.src = rawDataUrl;
+      });
+      const maxDim = 1600;
+      if (img.naturalWidth > maxDim || img.naturalHeight > maxDim) {
+        const scale = maxDim / Math.max(img.naturalWidth, img.naturalHeight);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          mimeType = file.type === "image/png" ? "image/png" : "image/jpeg";
+          finalDataUrl = canvas.toDataURL(mimeType, 0.88);
+        }
+      }
+    } catch {
+      // Keep original data URL when canvas decode is unavailable or times out
+    }
+  }
+
+  const comma = finalDataUrl.indexOf(",");
+  const dataBase64 = comma >= 0 ? finalDataUrl.slice(comma + 1) : finalDataUrl;
+  return {
+    id: createId("att"),
+    kind: "image",
+    name: file.name || "image.png",
+    mimeType,
+    dataBase64,
+    previewUrl: finalDataUrl,
+  };
 }
 
 export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
@@ -177,7 +251,11 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
 
   // Freeform AI conversational state (zero canned presets!)
   const [aiDraft, setAiDraft] = useState("");
+  const [aiAttachments, setAiAttachments] = useState<AiChatAttachment[]>([]);
+  const [aiAttachError, setAiAttachError] = useState<string | null>(null);
+  const [isDraggingAiFile, setIsDraggingAiFile] = useState(false);
   const [chatLog, setChatLog] = useState<ChatTurn[]>([]);
+  const aiFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Style / Coach / Video state
   const [designFilter, setDesignFilter] = useState<"all" | "light" | "dark">("all");
@@ -223,7 +301,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   }, [aiToast]);
 
   React.useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    chatEndRef.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [chatLog.length, isBusyAi]);
 
   // Keyboard shortcuts
@@ -565,16 +643,86 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
     setAiDraft("");
   };
 
-  // Send ANY freeform command to the omnipotent AI Deck Agent
+  const addAiFiles = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    setAiAttachError(null);
+    const list = Array.from(files);
+    const added: AiChatAttachment[] = [];
+    const errors: string[] = [];
+    let currentImageCount = aiAttachments.filter((a) => a.kind === "image").length;
+
+    for (const file of list) {
+      if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name)) {
+        if (currentImageCount >= 4) {
+          errors.push(isEn ? "Up to 4 images per message." : "单条消息最多附带 4 张图片。");
+          continue;
+        }
+        if (file.size > 18 * 1024 * 1024) {
+          errors.push(isEn ? `${file.name} exceeds 18MB.` : `${file.name} 超过 18MB 上限。`);
+          continue;
+        }
+        try {
+          const att = await readImageFileForVision(file);
+          added.push(att);
+          currentImageCount++;
+        } catch {
+          errors.push(isEn ? `Could not read ${file.name}.` : `无法读取图片 ${file.name}。`);
+        }
+      } else {
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const parsed = await parseUploadedFile({ name: file.name, bytes });
+          const excerpt = parsed.citations.map((c) => c.excerpt).join("\n").trim();
+          if (excerpt) {
+            added.push({
+              id: createId("att"),
+              kind: "document",
+              name: file.name,
+              mimeType: file.type || "text/plain",
+              docExcerpt: excerpt.slice(0, 4000),
+            });
+          } else {
+            errors.push(parsed.warning || (isEn ? `No readable text in ${file.name}.` : `未能从 ${file.name} 提取有效文本。`));
+          }
+        } catch {
+          errors.push(isEn ? `Unsupported file ${file.name}.` : `暂不支持解析 ${file.name}。`);
+        }
+      }
+    }
+
+    if (added.length > 0) {
+      setAiAttachments((prev) => [...prev, ...added]);
+    }
+    if (errors.length > 0) {
+      setAiAttachError(errors.join(" "));
+    }
+  };
+
+  // Send ANY freeform command (with optional vision images/docs) to the omnipotent AI Deck Agent
   const submitFreeformAi = async () => {
     const raw = aiDraft.trim();
-    if (!raw || isBusyAi) return;
+    const sentAttachments = [...aiAttachments];
+    if ((!raw && sentAttachments.length === 0) || isBusyAi) return;
     setAiDraft("");
-    setChatLog((prev) => [...prev, { id: createId("u"), role: "user", text: raw }]);
-    const promptWithSelection = selectedElement
-      ? `${raw}\n(Context: user selected canvas ${selectedElement.kind} element id="${selectedElement.id}" with text="${selectedElement.text ?? ""}")`
-      : raw;
-    const reply = await onFreeformAiCommand(promptWithSelection);
+    setAiAttachments([]);
+    setAiAttachError(null);
+    const displayText =
+      raw ||
+      (isEn ? "Analyze the attached image(s)" : "请分析我导入的图片内容");
+    setChatLog((prev) => [
+      ...prev,
+      {
+        id: createId("u"),
+        role: "user",
+        text: displayText,
+        attachments: sentAttachments.length > 0 ? sentAttachments : undefined,
+      },
+    ]);
+    const promptWithSelection =
+      selectedElement && raw
+        ? `${raw}\n(Context: user selected canvas ${selectedElement.kind} element id="${selectedElement.id}" with text="${selectedElement.text ?? ""}")`
+        : raw;
+    const reply = await onFreeformAiCommand(promptWithSelection, sentAttachments);
     setChatLog((prev) => [
       ...prev,
       {
@@ -2002,17 +2150,43 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               </button>
             </div>
 
-            {/* DRAWER: OMNIPOTENT FREEFORM AI ASSISTANT (Zero canned buttons!) */}
+            {/* DRAWER: OMNIPOTENT MULTIMODAL FREEFORM AI ASSISTANT */}
             {drawer === "ai" && (
-              <div className="flex min-h-0 flex-1 flex-col">
+              <div
+                className="relative flex min-h-0 flex-1 flex-col"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingAiFile(true);
+                }}
+                onDragLeave={() => setIsDraggingAiFile(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingAiFile(false);
+                  void addAiFiles(e.dataTransfer.files);
+                }}
+              >
+                {isDraggingAiFile && (
+                  <div
+                    className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed text-xs font-semibold backdrop-blur-[2px]"
+                    style={{
+                      background: "rgba(46, 125, 239, 0.08)",
+                      borderColor: "var(--signal)",
+                      color: "var(--signal)",
+                    }}
+                  >
+                    <ImagePlus className="h-5 w-5" />
+                    <span>{isEn ? "Drop images or files to analyze" : "松开导入图片或文件给 AI 分析"}</span>
+                  </div>
+                )}
+
                 <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-xs">
                   {chatLog.length === 0 && deck.annotations.length === 0 && (
                     <div className="my-auto flex flex-col items-center gap-2.5 px-4 text-center">
                       <PrismMark size={30} animated={false} />
                       <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
                         {isEn
-                          ? "Tell me anything you want to change — on this slide or the whole deck."
-                          : "直接说你想怎么改，本页细节或整份风格都可以。"}
+                          ? "Ask me to edit any slide, or drop / paste images & docs to analyze or turn into slides."
+                          : "直接说你想怎么改，或导入 / 粘贴截图与文档，让 AI 帮你分析并融入 PPT。"}
                       </p>
                     </div>
                   )}
@@ -2023,7 +2197,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                       className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
                     >
                       <div
-                        className="max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed"
+                        className="max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed whitespace-pre-wrap"
                         style={
                           msg.role === "user"
                             ? { background: "var(--brand)", color: "var(--brand-fg)" }
@@ -2033,6 +2207,28 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                               }
                         }
                       >
+                        {msg.attachments && msg.attachments.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-1.5">
+                            {msg.attachments.map((att) =>
+                              att.kind === "image" && att.previewUrl ? (
+                                <img
+                                  key={att.id}
+                                  src={att.previewUrl}
+                                  alt={att.name}
+                                  className="h-16 max-w-[140px] rounded-lg border border-white/20 object-cover"
+                                />
+                              ) : (
+                                <span
+                                  key={att.id}
+                                  className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-0.5 text-[10.5px]"
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  <span className="max-w-[120px] truncate">{att.name}</span>
+                                </span>
+                              ),
+                            )}
+                          </div>
+                        )}
                         {msg.text}
                       </div>
                       {msg.role === "assistant" && idx === chatLog.length - 1 && canUndo && (
@@ -2110,15 +2306,92 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   <div ref={chatEndRef} />
                 </div>
 
-                {/* Clean Conversational Input */}
+                {/* Clean Multimodal Conversational Input */}
                 <div
                   className="border-t p-3"
                   style={{ background: "var(--surface-0)", borderColor: "var(--border-subtle)" }}
                 >
+                  <input
+                    ref={aiFileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf,.docx,.xlsx,.csv,.md,.txt"
+                    className="hidden"
+                    aria-label={isEn ? "Attach images or files" : "导入图片或文档"}
+                    onChange={(e) => {
+                      void addAiFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+
+                  {aiAttachments.length > 0 && (
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      {aiAttachments.map((att) => (
+                        <div
+                          key={att.id}
+                          className="group relative flex items-center gap-1.5 rounded-xl border p-1 pr-2 text-[11px]"
+                          style={{
+                            background: "var(--surface-1)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        >
+                          {att.kind === "image" && att.previewUrl ? (
+                            <img
+                              src={att.previewUrl}
+                              alt={att.name}
+                              className="h-10 w-10 rounded-lg object-cover"
+                            />
+                          ) : (
+                            <span
+                              className="flex h-8 w-8 items-center justify-center rounded-lg"
+                              style={{ background: "var(--surface-2)" }}
+                            >
+                              <FileText className="h-4 w-4" />
+                            </span>
+                          )}
+                          <span className="max-w-[96px] truncate" style={{ color: "var(--ink-secondary)" }}>
+                            {att.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAiAttachments((prev) => prev.filter((a) => a.id !== att.id))
+                            }
+                            className="cursor-pointer rounded-full p-0.5 opacity-60 hover:opacity-100"
+                            aria-label={isEn ? `Remove ${att.name}` : `移除 ${att.name}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {aiAttachError && (
+                    <div className="mb-2 text-[11px]" style={{ color: "var(--danger)" }}>
+                      {aiAttachError}
+                    </div>
+                  )}
+
                   <textarea
                     rows={3}
                     value={aiDraft}
                     onChange={(e) => setAiDraft(e.target.value)}
+                    onPaste={(e) => {
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      const pastedImages: File[] = [];
+                      for (const item of Array.from(items)) {
+                        if (item.kind === "file" && item.type.startsWith("image/")) {
+                          const f = item.getAsFile();
+                          if (f) pastedImages.push(f);
+                        }
+                      }
+                      if (pastedImages.length > 0) {
+                        e.preventDefault();
+                        void addAiFiles(pastedImages);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                         e.preventDefault();
@@ -2127,8 +2400,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                     }}
                     placeholder={
                       isEn
-                        ? "e.g. Switch to dark serif, add a budget slide, or rewrite slide 2…"
-                        : "如：换成深色宋体、第2页改成折线图、加一页预算对比、或精简这页文字…"
+                        ? "Edit a slide, or paste/attach an image to analyze or turn into a chart…"
+                        : "说你想怎么改，或粘贴/导入图片、表格截图让 AI 分析并生成内容…"
                     }
                     className="w-full resize-none rounded-xl border p-2.5 text-xs leading-relaxed outline-none focus:border-[var(--signal)]"
                     style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
@@ -2136,7 +2409,19 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   <div className="mt-2 flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!aiDraft.trim() || isBusyAi}
+                      disabled={isBusyAi}
+                      onClick={() => aiFileInputRef.current?.click()}
+                      className="cir-btn-ghost"
+                      style={{ height: 34, padding: "0 10px", fontSize: 11.5 }}
+                      title={isEn ? "Attach images or documents (also supports paste & drag)" : "导入图片或文档（也支持直接粘贴截图或拖入）"}
+                      aria-label={isEn ? "Attach images or files" : "导入图片或文件"}
+                    >
+                      <Paperclip className="h-3.5 w-3.5" />
+                      <span>{isEn ? "Image" : "传图"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={(!aiDraft.trim() && aiAttachments.length === 0) || isBusyAi}
                       onClick={() => void submitFreeformAi()}
                       className="cir-btn cir-btn-sm flex-1"
                     >
