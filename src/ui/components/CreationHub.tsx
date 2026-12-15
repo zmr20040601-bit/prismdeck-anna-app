@@ -50,6 +50,7 @@ import {
   getStrings,
   type UiLocale,
 } from "../i18n/strings";
+import type { VoiceDictationHandle } from "../../ports/hostPort";
 import { SlideCanvas } from "./SlideCanvas";
 import { CirArrowUpRight, DraftingStatusPill, PrismMark } from "./CirrusPrimitives";
 import { AutoDesignPosterCard, ThemePosterCard } from "./ThemePosterCard";
@@ -76,6 +77,17 @@ export interface AudioTranscribeHandler {
   }): Promise<string>;
 }
 
+export interface VoiceSessionStarter {
+  (args: {
+    language?: string;
+    onPartial: (text: string) => void;
+    onFinal: (text: string) => void;
+    onLevel?: (rms: number) => void;
+    onError: (message: string) => void;
+    onEnded?: () => void;
+  }): Promise<VoiceDictationHandle>;
+}
+
 interface CreationHubProps {
   locale: UiLocale;
   uiTheme: "light" | "dark";
@@ -92,6 +104,7 @@ interface CreationHubProps {
   onCreateBlank: (aspectRatio: AspectRatio, themeId: string) => void;
   onGenerateOutline: (req: CreationRequest) => void;
   onTranscribeAudio?: AudioTranscribeHandler;
+  onStartVoiceSession?: VoiceSessionStarter;
   onOpenDeck: (id: string) => void;
   onDeleteDeck: (id: string) => void;
 }
@@ -346,6 +359,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   onCreateBlank,
   onGenerateOutline,
   onTranscribeAudio,
+  onStartVoiceSession,
   onOpenDeck,
   onDeleteDeck,
 }) => {
@@ -386,15 +400,19 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const [lightboxId, setLightboxId] = useState<ShowcaseId | null>(null);
   const [lightboxSlideIdx, setLightboxSlideIdx] = useState(0);
 
-  // Voice Dictation State
-  const [voiceState, setVoiceState] = useState<"idle" | "recording" | "transcribing">("idle");
+  // Voice Dictation State (Anna Realtime audio.session primary + browser SpeechRecognition fallback)
+  const [voiceState, setVoiceState] = useState<"idle" | "connecting" | "recording" | "transcribing">("idle");
   const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [voicePartial, setVoicePartial] = useState("");
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const voiceSessionRef = useRef<VoiceDictationHandle | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const speechRecRef = useRef<any>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
-  const preferCloudSttRef = useRef(false);
+  const voicePartialRef = useRef("");
+  const preferBrowserFallbackRef = useRef(false);
 
   // Uploads
   const [uploadedSources, setUploadedSources] = useState<CitationItem[]>([]);
@@ -459,9 +477,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     return () => window.clearInterval(id);
   }, [voiceState]);
 
-  // Cleanup active mic stream on unmount
+  // Cleanup active mic / voice session on unmount
   useEffect(() => {
     return () => {
+      void voiceSessionRef.current?.stop();
+      voiceSessionRef.current = null;
       mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       try {
         speechRecRef.current?.stop();
@@ -638,7 +658,25 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     textareaRef.current?.focus();
   };
 
-  const stopVoiceDictation = () => {
+  const stopVoiceDictation = async () => {
+    if (voiceSessionRef.current) {
+      const handle = voiceSessionRef.current;
+      voiceSessionRef.current = null;
+      setVoiceState("transcribing");
+      setVoiceLevel(0);
+      try {
+        await handle.stop();
+      } finally {
+        // Commit any lingering partial caption if asr_final did not arrive before close
+        if (voicePartialRef.current.trim()) {
+          appendTranscript(voicePartialRef.current);
+          voicePartialRef.current = "";
+          setVoicePartial("");
+        }
+        setVoiceState("idle");
+      }
+      return;
+    }
     if (speechRecRef.current) {
       try {
         speechRecRef.current.stop();
@@ -646,6 +684,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         // ignore
       }
       speechRecRef.current = null;
+      if (voicePartialRef.current.trim()) {
+        appendTranscript(voicePartialRef.current);
+        voicePartialRef.current = "";
+        setVoicePartial("");
+      }
       setVoiceState("idle");
       return;
     }
@@ -656,49 +699,129 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   const toggleVoiceDictation = async () => {
     setVoiceNotice(null);
-    if (voiceState === "transcribing") return;
+    if (voiceState === "transcribing" || voiceState === "connecting") return;
     if (voiceState === "recording") {
-      stopVoiceDictation();
+      await stopVoiceDictation();
       return;
     }
 
-    // Prefer instant zero-CU browser SpeechRecognition when available (avoids Staging DashScope 400 outage),
-    // automatically falling back to Anna Host cloud audio.transcribe if browser speech fails or is unavailable.
+    // 1. Primary on Anna Platform: official realtime streaming ASR (`anna.audio.session({ llm: 'none' })` + `anna.audio.mic`)
+    // Works reliably in China & Anna Desktop with live partial subtitles and mic level feedback!
+    if (onStartVoiceSession && !preferBrowserFallbackRef.current) {
+      setVoiceState("connecting");
+      voicePartialRef.current = "";
+      setVoicePartial("");
+      try {
+        const handle = await onStartVoiceSession({
+          language: locale === "en" ? "en" : "zh",
+          onPartial: (text) => {
+            voicePartialRef.current = text;
+            setVoicePartial(text);
+          },
+          onFinal: (text) => {
+            voicePartialRef.current = "";
+            setVoicePartial("");
+            appendTranscript(text);
+          },
+          onLevel: (rms) => {
+            setVoiceLevel(Math.min(1, rms * 8));
+          },
+          onError: (msg) => {
+            setVoiceNotice(
+              isEn ? `Voice error: ${msg}` : `实时语音识别提示：${msg}`,
+            );
+          },
+          onEnded: () => {
+            voiceSessionRef.current = null;
+            setVoiceLevel(0);
+            setVoiceState("idle");
+          },
+        });
+        voiceSessionRef.current = handle;
+        setVoiceState("recording");
+        return;
+      } catch (err) {
+        setVoiceState("idle");
+        const code = (err as { code?: string })?.code ?? "";
+        const msg = err instanceof Error ? err.message : String(err);
+        // If user denied microphone permission, stop immediately with clear message
+        if (/NotAllowedError|Permission denied|denied/i.test(msg)) {
+          setVoiceNotice(
+            isEn
+              ? "Microphone permission was denied. Please allow microphone access and try again."
+              : "麦克风权限被拒绝，请在浏览器或系统设置中允许麦克风访问后重试。",
+          );
+          return;
+        }
+        // Only fall back when audio.session is unsupported on an older host
+        if (code === "not_implemented" || code === "unknown_method" || /unavailable|not_supported/i.test(msg)) {
+          preferBrowserFallbackRef.current = true;
+        } else {
+          setVoiceNotice(
+            isEn
+              ? `Realtime voice unavailable (${msg.slice(0, 80)}).`
+              : `实时语音连接失败（${msg.slice(0, 60)}），请重试或直接输入文字。`,
+          );
+          return;
+        }
+      }
+    }
+
+    // 2. Fallback: Browser Web Speech API with continuous + interimResults so words appear live
     const SpeechRecCtor =
       typeof window !== "undefined"
         ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
         : null;
 
-    if (SpeechRecCtor && !preferCloudSttRef.current) {
+    if (SpeechRecCtor) {
       try {
         const rec = new SpeechRecCtor();
         rec.lang = locale === "en" ? "en-US" : "zh-CN";
-        rec.interimResults = false;
+        rec.continuous = true;
+        rec.interimResults = true;
         rec.maxAlternatives = 1;
+        let receivedAnySpeech = false;
         rec.onresult = (ev: any) => {
-          const transcript = ev?.results?.[0]?.[0]?.transcript ?? "";
-          if (transcript) appendTranscript(transcript);
+          receivedAnySpeech = true;
+          let interim = "";
+          for (let i = ev.resultIndex ?? 0; i < (ev.results?.length ?? 0); i++) {
+            const res = ev.results[i];
+            const txt = String(res?.[0]?.transcript ?? "");
+            if (res?.isFinal) {
+              if (txt.trim()) appendTranscript(txt);
+            } else {
+              interim += txt;
+            }
+          }
+          voicePartialRef.current = interim;
+          setVoicePartial(interim);
         };
         rec.onerror = (ev: any) => {
           const errCode = String(ev?.error ?? "");
-          if ((errCode === "network" || errCode === "service-not-allowed") && onTranscribeAudio) {
-            preferCloudSttRef.current = true;
+          if (errCode !== "aborted") {
             setVoiceNotice(
               isEn
-                ? "Browser speech unavailable — click Voice again to use cloud transcription."
-                : "浏览器语音服务不可用，已切换至云端转写，请再次点击「语音」。",
-            );
-          } else if (errCode !== "aborted" && errCode !== "no-speech") {
-            setVoiceNotice(
-              isEn
-                ? `Voice input error: ${errCode || "unknown"}`
-                : `语音识别中断：${errCode || "请重试"}`,
+                ? `Browser speech error (${errCode || "network"}). Check mic/network or type directly.`
+                : errCode === "network" || errCode === "service-not-allowed"
+                  ? "浏览器内置语音服务当前无法连接（常见于国内网络环境），请检查麦克风或直接键入主题。"
+                  : `语音识别中断（${errCode || "请重试"}）。`,
             );
           }
           setVoiceState("idle");
           speechRecRef.current = null;
         };
         rec.onend = () => {
+          if (voicePartialRef.current.trim()) {
+            appendTranscript(voicePartialRef.current);
+            voicePartialRef.current = "";
+            setVoicePartial("");
+          } else if (!receivedAnySpeech) {
+            setVoiceNotice(
+              isEn
+                ? "No speech recognized. Check microphone input device or network."
+                : "未识别到文字，请确认麦克风输入设备正常，或稍后重试。",
+            );
+          }
           setVoiceState("idle");
           speechRecRef.current = null;
         };
@@ -711,6 +834,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       }
     }
 
+    // 3. Final fallback: MediaRecorder + cloud audio.transcribe
     if (
       onTranscribeAudio &&
       typeof navigator !== "undefined" &&
@@ -1142,13 +1266,18 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       style={{ color: "var(--ink-primary)" }}
                     />
 
-                    {/* Live Voice Recording / Transcribing / Generating Feedback */}
+                    {/* Live Voice Recording / Streaming ASR / Transcribing / Generating Feedback */}
                     {(voiceState !== "idle" || isGenerating) && (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {voiceState === "connecting" && (
+                          <DraftingStatusPill
+                            label={isEn ? "Connecting realtime voice…" : "正在连接实时语音…"}
+                          />
+                        )}
                         {voiceState === "recording" && (
                           <button
                             type="button"
-                            onClick={stopVoiceDictation}
+                            onClick={() => void stopVoiceDictation()}
                             className="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium"
                             style={{
                               background: "rgba(220, 38, 38, 0.08)",
@@ -1157,22 +1286,40 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                             }}
                           >
                             <span className="inline-flex h-3 items-center gap-0.5" aria-hidden="true">
-                              <span className="cir-voice-bar" />
-                              <span className="cir-voice-bar" />
-                              <span className="cir-voice-bar" />
-                              <span className="cir-voice-bar" />
+                              {[0.6, 1, 0.85, 0.55].map((scale, i) => (
+                                <span
+                                  key={i}
+                                  className="cir-voice-bar"
+                                  style={
+                                    voiceLevel > 0.02
+                                      ? {
+                                          animation: "none",
+                                          height: `${Math.max(3, Math.round(voiceLevel * scale * 12))}px`,
+                                        }
+                                      : undefined
+                                  }
+                                />
+                              ))}
                             </span>
                             <span>
                               {isEn
                                 ? `Listening ${formatTimer(voiceSeconds)} · Click to finish`
-                                : `正在聆听 ${formatTimer(voiceSeconds)} · 点击结束转写`}
+                                : `正在聆听 ${formatTimer(voiceSeconds)} · 点击结束`}
                             </span>
                             <Square className="h-3 w-3 fill-current" />
                           </button>
                         )}
+                        {voiceState === "recording" && voicePartial && (
+                          <span
+                            className="max-w-full truncate rounded-full px-3 py-1 text-[12px]"
+                            style={{ background: "var(--surface-2)", color: "var(--ink-secondary)" }}
+                          >
+                            “{voicePartial}”
+                          </span>
+                        )}
                         {voiceState === "transcribing" && (
                           <DraftingStatusPill
-                            label={isEn ? "Transcribing voice…" : "正在转写语音内容…"}
+                            label={isEn ? "Finalizing transcript…" : "正在整理语音内容…"}
                           />
                         )}
                         {isGenerating && <DraftingStatusPill label={t.generatingOutline} />}
@@ -1511,7 +1658,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         <button
                           type="button"
                           onClick={() => void toggleVoiceDictation()}
-                          disabled={voiceState === "transcribing"}
+                          disabled={voiceState === "transcribing" || voiceState === "connecting"}
                           className="cir-btn-ghost"
                           style={{
                             height: 34,
@@ -1529,13 +1676,17 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         >
                           <Mic className="h-3.5 w-3.5" />
                           <span>
-                            {voiceState === "recording"
+                            {voiceState === "connecting"
                               ? isEn
-                                ? "Stop"
-                                : "结束"
-                              : isEn
-                                ? "Voice"
-                                : "语音"}
+                                ? "Connecting…"
+                                : "连接中…"
+                              : voiceState === "recording"
+                                ? isEn
+                                  ? "Stop"
+                                  : "结束"
+                                : isEn
+                                  ? "Voice"
+                                  : "语音"}
                           </span>
                         </button>
 

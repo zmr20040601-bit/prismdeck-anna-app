@@ -791,6 +791,130 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
       }
     },
 
+    async startVoiceDictation({ language, onPartial, onFinal, onLevel, onError, onEnded }) {
+      if (typeof runtime.audio?.session !== "function" || typeof runtime.audio?.mic !== "function") {
+        throw new HostApiError("not_implemented", "audio.session is unavailable in this host.");
+      }
+
+      let vs: AnyRuntime | null = null;
+      let stopped = false;
+
+      // Per Anna official guide: start microphone first so a denied prompt never leaks an open session
+      const mic = runtime.audio.mic({
+        sampleRate: 16000,
+        frameSize: 4096,
+        onChunk: (pcm16: Int16Array) => {
+          if (!stopped && vs) {
+            try {
+              vs.sendAudio(pcm16);
+            } catch {
+              // ignore chunk after close
+            }
+          }
+        },
+        onLevel: (rms: number) => {
+          if (!stopped) onLevel?.(rms);
+        },
+        onError: (err: unknown) => {
+          if (!stopped) onError(err instanceof Error ? err.message : String(err));
+        },
+      });
+
+      await mic.start();
+      mic.setMuted?.(true);
+
+      try {
+        vs = await runtime.audio.session({
+          llm: "none",
+          ...(language ? { language } : {}),
+          maxDurationSec: 180,
+        });
+      } catch (err) {
+        try {
+          mic.stop();
+        } catch {
+          // ignore
+        }
+        throw normalizeError(err);
+      }
+
+      let finalWaitResolve: (() => void) | null = null;
+      const onPartialEvent = (ev: any) => {
+        const text = String(ev?.text ?? "").trim();
+        if (text) onPartial(text);
+      };
+      const onFinalEvent = (ev: any) => {
+        const text = String(ev?.text ?? "").trim();
+        if (text) onFinal(text);
+        if (finalWaitResolve) {
+          finalWaitResolve();
+          finalWaitResolve = null;
+        }
+      };
+      const onErrorEvent = (ev: any) => {
+        const msg = String(ev?.message ?? ev?.code ?? "voice session error");
+        onError(msg);
+      };
+      const onEndedEvent = (usage: any) => {
+        const cu = Number(usage?.billedCostCU ?? usage?.quotaConsumed ?? 0);
+        if (!stopped) {
+          stopped = true;
+          try {
+            mic.stop();
+          } catch {
+            // ignore
+          }
+        }
+        onEnded?.(cu);
+      };
+
+      const session = vs;
+      if (!session) {
+        try {
+          mic.stop();
+        } catch {
+          // ignore
+        }
+        throw new HostApiError("audio_session_failed", "Voice session failed to initialize.");
+      }
+      session.on("asr_partial", onPartialEvent);
+      session.on("asr_final", onFinalEvent);
+      session.on("error", onErrorEvent);
+      session.on("ended", onEndedEvent);
+
+      mic.setMuted?.(false);
+
+      return {
+        async stop() {
+          if (stopped) return;
+          stopped = true;
+          try {
+            mic.setMuted?.(true);
+            mic.stop();
+          } catch {
+            // ignore
+          }
+          if (vs) {
+            try {
+              vs.flushAudio?.();
+              await new Promise<void>((resolve) => {
+                finalWaitResolve = resolve;
+                window.setTimeout(resolve, 750);
+              });
+            } catch {
+              // ignore
+            }
+            try {
+              await vs.close?.();
+            } catch {
+              // ignore
+            }
+            vs = null;
+          }
+        },
+      };
+    },
+
     async speakText({ text, language }) {
       if (!runtime.audio?.speak) {
         throw new HostApiError("not_implemented", "audio.speak is unavailable in this host.");

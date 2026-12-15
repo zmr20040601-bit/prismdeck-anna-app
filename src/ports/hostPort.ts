@@ -61,6 +61,10 @@ export interface EntryPayload {
   [key: string]: unknown;
 }
 
+export interface VoiceDictationHandle {
+  stop: () => Promise<void>;
+}
+
 export interface HostPort {
   isConnectedToAnna: boolean;
   theme: "light" | "dark";
@@ -135,6 +139,15 @@ export interface HostPort {
     format: "webm" | "m4a" | "ogg" | "wav" | "mp3";
     language?: string;
   }): Promise<{ text: string; quotaConsumed: number }>;
+
+  startVoiceDictation?(args: {
+    language?: string;
+    onPartial: (text: string) => void;
+    onFinal: (text: string) => void;
+    onLevel?: (rms: number) => void;
+    onError: (message: string) => void;
+    onEnded?: (quotaConsumed: number) => void;
+  }): Promise<VoiceDictationHandle>;
 
   speakText(args: {
     text: string;

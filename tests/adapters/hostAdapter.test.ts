@@ -367,4 +367,65 @@ describe("Anna Host API adapter & APS asset durability", () => {
     expect(speakMock).toHaveBeenCalledTimes(2);
     expect(speakMock.mock.calls[1][0]).toEqual(expect.objectContaining({ delivery: "url" }));
   });
+
+  it("startVoiceDictation wires Anna realtime audio.mic + audio.session(llm:'none') streaming ASR", async () => {
+    const handlers = new Map<string, (ev: any) => void>();
+    let chunkCb: ((pcm: Int16Array) => void) | undefined;
+    const sendAudio = vi.fn();
+    const flushAudio = vi.fn(() => {
+      handlers.get("asr_final")?.({ text: "2026 年度 AI 战略汇报" });
+    });
+    const closeSession = vi.fn(async () => {});
+    const micStop = vi.fn();
+    const micSetMuted = vi.fn();
+    const micMock = vi.fn((opts: { onChunk: (pcm: Int16Array) => void }) => {
+      chunkCb = opts.onChunk;
+      return { start: vi.fn(async () => {}), stop: micStop, setMuted: micSetMuted };
+    });
+    const sessionMock = vi.fn(async () => ({
+      on: (ev: string, fn: (p: any) => void) => handlers.set(ev, fn),
+      sendAudio,
+      flushAudio,
+      close: closeSession,
+    }));
+
+    const fakeRuntime = {
+      theme: "light" as const,
+      locale: "zh-CN",
+      entryPayload: null,
+      onThemeChange: () => () => {},
+      onLocaleChange: () => () => {},
+      on: () => () => {},
+      window: { set_title: vi.fn(async () => ({})) },
+      llm: { complete: vi.fn(), stream: vi.fn(), catalog: vi.fn() },
+      web: {},
+      image: {},
+      storage: {},
+      files: {},
+      share: {},
+      audio: { speak: vi.fn(), transcribe: vi.fn(), mic: micMock, session: sessionMock },
+    };
+
+    const host = createAnnaHostAdapter(fakeRuntime);
+    const partials: string[] = [];
+    const finals: string[] = [];
+    const handle = await host.startVoiceDictation!({
+      language: "zh",
+      onPartial: (t) => partials.push(t),
+      onFinal: (t) => finals.push(t),
+      onError: vi.fn(),
+    });
+
+    expect(sessionMock).toHaveBeenCalledWith(expect.objectContaining({ llm: "none", language: "zh" }));
+    chunkCb?.(new Int16Array([100, 200]));
+    expect(sendAudio).toHaveBeenCalledTimes(1);
+    handlers.get("asr_partial")?.({ text: "2026 年度" });
+    expect(partials).toEqual(["2026 年度"]);
+
+    await handle.stop();
+    expect(micStop).toHaveBeenCalledTimes(1);
+    expect(flushAudio).toHaveBeenCalledTimes(1);
+    expect(closeSession).toHaveBeenCalledTimes(1);
+    expect(finals).toEqual(["2026 年度 AI 战略汇报"]);
+  });
 });

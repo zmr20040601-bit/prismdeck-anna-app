@@ -202,6 +202,37 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     [host, store],
   );
 
+  const handleStartVoiceSession = useCallback(
+    async (args: {
+      language?: string;
+      onPartial: (text: string) => void;
+      onFinal: (text: string) => void;
+      onLevel?: (rms: number) => void;
+      onError: (message: string) => void;
+      onEnded?: () => void;
+    }) => {
+      if (!host?.startVoiceDictation) throw new Error("not_implemented");
+      return host.startVoiceDictation({
+        language: args.language,
+        onPartial: args.onPartial,
+        onFinal: args.onFinal,
+        onLevel: args.onLevel,
+        onError: args.onError,
+        onEnded: (cu) => {
+          if (cu > 0) {
+            store.recordCu({
+              action: "Realtime Voice ASR",
+              model: "anna.audio.session",
+              cu,
+            });
+          }
+          args.onEnded?.();
+        },
+      });
+    },
+    [host, store],
+  );
+
   const handleSpeakNotes = useCallback(
     async (text: string) => {
       if (!host) throw new Error("not_implemented");
@@ -847,6 +878,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
             onCreateBlank={handleCreateBlank}
             onGenerateOutline={handleGenerateOutline}
             onTranscribeAudio={handleTranscribeAudio}
+            onStartVoiceSession={host?.startVoiceDictation ? handleStartVoiceSession : undefined}
             onOpenDeck={(id) => void store.openDeckById(id)}
             onDeleteDeck={(id) => void store.deleteDeckById(id)}
           />
