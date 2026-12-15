@@ -717,28 +717,30 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
           norm.code === "-32144";
         if (!isProviderFormatOrUrlErr) throw norm;
 
-        // Retry 1: Some providers (e.g., Alibaba DashScope Qwen-ASR) require a real HTTPS audioUrl instead of inline base64
+        // Retry 1: Alibaba DashScope Qwen-ASR requires a real HTTPS audioUrl instead of inline base64.
+        // Prefer our durable APS files.* presigned R2 get_url (avoids upload.inline purpose whitelist 403).
+        let tempSttPath = "";
         try {
           const mime = mimeMap[format] ?? "audio/wav";
           let audioUrl = "";
-          if (typeof runtime.upload?.inline === "function") {
+          if (typeof runtime.files?.upload_init === "function" && typeof runtime.files?.download_url === "function") {
+            const bin = atob(audioBase64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            tempSttPath = `tmp/stt-${Date.now().toString(36)}.${format}`;
+            await uploadFileBytes(tempSttPath, bytes, mime);
+            const dl = unwrapRpc<any>(await runtime.files.download_url({ path: tempSttPath }));
+            audioUrl = String(dl?.get_url ?? "");
+          } else if (typeof runtime.upload?.inline === "function") {
             const up = unwrapRpc<any>(
               await runtime.upload.inline({
-                bytes_b64: audioBase64,
-                mime,
-                purpose: "stt",
+                content_b64: audioBase64,
+                mime_type: mime,
+                purpose: "attachment",
                 filename: `voice.${format}`,
               }),
             );
             audioUrl = String(up?.url ?? "");
-          } else if (typeof runtime.files?.upload_init === "function" && typeof runtime.files?.download_url === "function") {
-            const bin = atob(audioBase64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            const path = `tmp/stt-${Date.now().toString(36)}.${format}`;
-            await uploadFileBytes(path, bytes, mime);
-            const dl = unwrapRpc<any>(await runtime.files.download_url({ path }));
-            audioUrl = String(dl?.get_url ?? "");
           }
           if (audioUrl) {
             return await callTranscribe({
@@ -748,18 +750,27 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
           }
         } catch {
           // Fall through to alternate STT model retry
+        } finally {
+          if (tempSttPath && typeof runtime.files?.delete === "function") {
+            void runtime.files.delete({ path: tempSttPath }).catch(() => {});
+          }
         }
 
-        // Retry 2: Discover alternate STT model from live catalog (e.g. Gemini / Whisper)
+        // Retry 2: Discover alternate STT model from live catalog — prioritize non-DashScope (e.g. Gemini Flash) that natively accept inline base64
         if (typeof runtime.llm?.catalog === "function") {
           try {
             const cat = unwrapRpc<any>(await runtime.llm.catalog({ serviceType: "stt" }));
             const models: Array<{ modelName?: string; isUserPreferred?: boolean }> =
               Array.isArray(cat?.models) ? cat.models : [];
-            const candidates = models
+            const allNames = models
               .filter((m) => m.modelName && !m.isUserPreferred)
               .map((m) => String(m.modelName));
-            for (const altModel of candidates.slice(0, 2)) {
+            const sortedCandidates = [
+              ...allNames.filter((n) => /gemini.*flash/i.test(n)),
+              ...allNames.filter((n) => !/qwen-audio/i.test(n) && !/gemini.*flash/i.test(n)),
+              ...allNames.filter((n) => /qwen-audio/i.test(n)),
+            ];
+            for (const altModel of sortedCandidates.slice(0, 3)) {
               try {
                 return await callTranscribe({
                   audioBase64,

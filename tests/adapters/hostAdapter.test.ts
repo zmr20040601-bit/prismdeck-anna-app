@@ -265,7 +265,13 @@ describe("Anna Host API adapter & APS asset durability", () => {
     });
 
     expect(res.text).toBe("帮我做一份季度复盘汇报");
-    expect(inlineUploadMock).toHaveBeenCalledTimes(1);
+    expect(inlineUploadMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content_b64: "UklGRg==",
+        mime_type: "audio/wav",
+        purpose: "attachment",
+      }),
+    );
     expect(transcribeMock).toHaveBeenCalledTimes(2);
     expect(transcribeMock.mock.calls[1][0]).toEqual(
       expect.objectContaining({ audioUrl: "https://r2.example/voice.wav" }),

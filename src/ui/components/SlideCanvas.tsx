@@ -147,6 +147,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [draftText, setDraftText] = useState("");
   const [openCitationId, setOpenCitationId] = useState<string | null>(null);
   const [liveLassoPts, setLiveLassoPts] = useState<NormPoint[] | null>(null);
+  const liveLassoPtsRef = useRef<NormPoint[] | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const dims = getSlideDimensions(aspectRatio);
   const fontSpec = getFontSpec(fontPreset);
@@ -753,29 +754,38 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           onPointerDown={(e) => {
             if (!lassoMode || !frameRef.current) return;
             e.stopPropagation();
-            e.currentTarget.setPointerCapture(e.pointerId);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore synthetic pointer events without active pointerId
+            }
             const rect = frameRef.current.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) return;
             const pt: NormPoint = {
               x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
               y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
             };
+            liveLassoPtsRef.current = [pt];
             setLiveLassoPts([pt]);
           }}
           onPointerMove={(e) => {
-            if (!liveLassoPts || !frameRef.current) return;
+            const cur = liveLassoPtsRef.current;
+            if (!cur || !frameRef.current) return;
             const rect = frameRef.current.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) return;
             const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
             const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-            const prev = liveLassoPts[liveLassoPts.length - 1];
+            const prev = cur[cur.length - 1];
             if (Math.hypot(nx - prev.x, ny - prev.y) < 0.004) return;
-            setLiveLassoPts((pts) => (pts ? [...pts, { x: nx, y: ny }] : null));
+            const next = [...cur, { x: nx, y: ny }];
+            liveLassoPtsRef.current = next;
+            setLiveLassoPts(next);
           }}
           onPointerUp={(e) => {
-            if (!liveLassoPts) return;
+            const pts = liveLassoPtsRef.current;
+            if (!pts) return;
             e.stopPropagation();
-            const pts = liveLassoPts;
+            liveLassoPtsRef.current = null;
             setLiveLassoPts(null);
             const sel = hitTestLassoSelection({
               points: pts,
@@ -786,7 +796,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             });
             onLassoComplete?.(sel);
           }}
-          onPointerCancel={() => setLiveLassoPts(null)}
+          onPointerCancel={() => {
+            liveLassoPtsRef.current = null;
+            setLiveLassoPts(null);
+          }}
         >
           {liveLassoPts && liveLassoPts.length > 1 && (
             <path

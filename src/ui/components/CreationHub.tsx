@@ -394,7 +394,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const speechRecRef = useRef<any>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
-  const preferBrowserSpeechRef = useRef(false);
+  const preferCloudSttRef = useRef(false);
 
   // Uploads
   const [uploadedSources, setUploadedSources] = useState<CitationItem[]>([]);
@@ -662,15 +662,57 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       return;
     }
 
-    // Prefer Anna Host audio.transcribe via MediaRecorder when available; fallback to Web Speech API
+    // Prefer instant zero-CU browser SpeechRecognition when available (avoids Staging DashScope 400 outage),
+    // automatically falling back to Anna Host cloud audio.transcribe if browser speech fails or is unavailable.
     const SpeechRecCtor =
       typeof window !== "undefined"
         ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
         : null;
 
+    if (SpeechRecCtor && !preferCloudSttRef.current) {
+      try {
+        const rec = new SpeechRecCtor();
+        rec.lang = locale === "en" ? "en-US" : "zh-CN";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        rec.onresult = (ev: any) => {
+          const transcript = ev?.results?.[0]?.[0]?.transcript ?? "";
+          if (transcript) appendTranscript(transcript);
+        };
+        rec.onerror = (ev: any) => {
+          const errCode = String(ev?.error ?? "");
+          if ((errCode === "network" || errCode === "service-not-allowed") && onTranscribeAudio) {
+            preferCloudSttRef.current = true;
+            setVoiceNotice(
+              isEn
+                ? "Browser speech unavailable — click Voice again to use cloud transcription."
+                : "浏览器语音服务不可用，已切换至云端转写，请再次点击「语音」。",
+            );
+          } else if (errCode !== "aborted" && errCode !== "no-speech") {
+            setVoiceNotice(
+              isEn
+                ? `Voice input error: ${errCode || "unknown"}`
+                : `语音识别中断：${errCode || "请重试"}`,
+            );
+          }
+          setVoiceState("idle");
+          speechRecRef.current = null;
+        };
+        rec.onend = () => {
+          setVoiceState("idle");
+          speechRecRef.current = null;
+        };
+        speechRecRef.current = rec;
+        rec.start();
+        setVoiceState("recording");
+        return;
+      } catch {
+        // Fall through to MediaRecorder + cloud STT
+      }
+    }
+
     if (
       onTranscribeAudio &&
-      !preferBrowserSpeechRef.current &&
       typeof navigator !== "undefined" &&
       navigator.mediaDevices?.getUserMedia &&
       typeof MediaRecorder !== "undefined"
@@ -712,20 +754,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
             }
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            if (SpeechRecCtor) {
-              preferBrowserSpeechRef.current = true;
-              setVoiceNotice(
-                isEn
-                  ? "Cloud STT service returned an upstream error — click Voice again to use instant browser dictation."
-                  : "平台云端语音服务当前异常，已自动切换至浏览器实时语音，请再次点击「语音」直接口述。",
-              );
-            } else {
-              setVoiceNotice(
-                isEn
-                  ? `Voice transcription unavailable right now (${msg.slice(0, 90)}).`
-                  : "当前云端语音转写服务暂时不可用，请稍后重试或直接键入主题。",
-              );
-            }
+            setVoiceNotice(
+              isEn
+                ? `Voice transcription unavailable right now (${msg.slice(0, 90)}).`
+                : "当前云端语音转写服务暂时不可用，请稍后重试或直接键入主题。",
+            );
           } finally {
             setVoiceState("idle");
           }
@@ -735,48 +768,13 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         setVoiceState("recording");
         return;
       } catch (err) {
-        // If user denied mic or device unavailable, surface clear hint
         const msg = err instanceof Error ? err.message : String(err);
-        if (!SpeechRecCtor) {
-          setVoiceNotice(
-            isEn
-              ? `Microphone access unavailable (${msg}). Please allow microphone permission.`
-              : `无法访问麦克风（${msg}），请检查浏览器或系统麦克风权限。`,
-          );
-          return;
-        }
-      }
-    }
-
-    if (SpeechRecCtor) {
-      try {
-        const rec = new SpeechRecCtor();
-        rec.lang = locale === "en" ? "en-US" : "zh-CN";
-        rec.interimResults = false;
-        rec.maxAlternatives = 1;
-        rec.onresult = (ev: any) => {
-          const transcript = ev?.results?.[0]?.[0]?.transcript ?? "";
-          if (transcript) appendTranscript(transcript);
-        };
-        rec.onerror = (ev: any) => {
-          setVoiceNotice(
-            isEn
-              ? `Voice input error: ${ev?.error ?? "unknown"}`
-              : `语音识别中断：${ev?.error ?? "请重试"}`,
-          );
-          setVoiceState("idle");
-          speechRecRef.current = null;
-        };
-        rec.onend = () => {
-          setVoiceState("idle");
-          speechRecRef.current = null;
-        };
-        speechRecRef.current = rec;
-        rec.start();
-        setVoiceState("recording");
+        setVoiceNotice(
+          isEn
+            ? `Microphone access unavailable (${msg}). Please allow microphone permission.`
+            : `无法访问麦克风（${msg}），请检查浏览器或系统麦克风权限。`,
+        );
         return;
-      } catch {
-        // fall through
       }
     }
 
