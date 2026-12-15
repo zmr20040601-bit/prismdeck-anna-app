@@ -375,7 +375,7 @@ describe("Anna Host API adapter & APS asset durability", () => {
     const flushAudio = vi.fn(() => {
       handlers.get("asr_final")?.({ text: "2026 年度 AI 战略汇报" });
     });
-    const closeSession = vi.fn(async () => {});
+    const endSession = vi.fn(async () => ({ duration: 2, total_asr_seconds: 2 }));
     const micStop = vi.fn();
     const micSetMuted = vi.fn();
     const micMock = vi.fn((opts: { onChunk: (pcm: Int16Array) => void }) => {
@@ -386,7 +386,7 @@ describe("Anna Host API adapter & APS asset durability", () => {
       on: (ev: string, fn: (p: any) => void) => handlers.set(ev, fn),
       sendAudio,
       flushAudio,
-      close: closeSession,
+      end: endSession,
     }));
 
     const fakeRuntime = {
@@ -425,7 +425,18 @@ describe("Anna Host API adapter & APS asset durability", () => {
     await handle.stop();
     expect(micStop).toHaveBeenCalledTimes(1);
     expect(flushAudio).toHaveBeenCalledTimes(1);
-    expect(closeSession).toHaveBeenCalledTimes(1);
+    expect(endSession).toHaveBeenCalledTimes(1);
     expect(finals).toEqual(["2026 年度 AI 战略汇报"]);
+
+    // Reopening a second session immediately after stop() succeeds cleanly
+    const handle2 = await host.startVoiceDictation!({
+      language: "zh",
+      onPartial: vi.fn(),
+      onFinal: vi.fn(),
+      onError: vi.fn(),
+    });
+    expect(sessionMock).toHaveBeenCalledTimes(2);
+    await handle2.stop();
+    expect(endSession).toHaveBeenCalledTimes(2);
   });
 });

@@ -98,6 +98,8 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
   const initialLocale = normalizeLocale(runtime.locale ?? (typeof navigator !== "undefined" ? navigator.language : "zh-CN"));
 
   let activeFallbackPrefs: { hints: Array<{ name: string }> } | undefined;
+  let activeVoiceSession: AnyRuntime | null = null;
+  let pendingVoiceEnd: Promise<void> | null = null;
 
   const FALLBACK_PREFS_LIST: Array<{ hints: Array<{ name: string }> }> = [
     { hints: [{ name: "gemini" }, { name: "claude" }, { name: "gpt" }] },
@@ -796,6 +798,20 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         throw new HostApiError("not_implemented", "audio.session is unavailable in this host.");
       }
 
+      // Ensure any prior voice session on this window has fully ended before opening a new one
+      if (pendingVoiceEnd) {
+        await pendingVoiceEnd.catch(() => {});
+      }
+      if (activeVoiceSession) {
+        const prev = activeVoiceSession;
+        activeVoiceSession = null;
+        try {
+          await (prev.end?.() ?? prev.close?.());
+        } catch {
+          // ignore
+        }
+      }
+
       let vs: AnyRuntime | null = null;
       let stopped = false;
 
@@ -838,6 +854,17 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         throw normalizeError(err);
       }
 
+      const session = vs;
+      if (!session) {
+        try {
+          mic.stop();
+        } catch {
+          // ignore
+        }
+        throw new HostApiError("audio_session_failed", "Voice session failed to initialize.");
+      }
+      activeVoiceSession = session;
+
       let finalWaitResolve: (() => void) | null = null;
       const onPartialEvent = (ev: any) => {
         const text = String(ev?.text ?? "").trim();
@@ -856,6 +883,7 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         onError(msg);
       };
       const onEndedEvent = (usage: any) => {
+        if (activeVoiceSession === session) activeVoiceSession = null;
         const cu = Number(usage?.billedCostCU ?? usage?.quotaConsumed ?? 0);
         if (!stopped) {
           stopped = true;
@@ -868,15 +896,6 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         onEnded?.(cu);
       };
 
-      const session = vs;
-      if (!session) {
-        try {
-          mic.stop();
-        } catch {
-          // ignore
-        }
-        throw new HostApiError("audio_session_failed", "Voice session failed to initialize.");
-      }
       session.on("asr_partial", onPartialEvent);
       session.on("asr_final", onFinalEvent);
       session.on("error", onErrorEvent);
@@ -888,29 +907,39 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         async stop() {
           if (stopped) return;
           stopped = true;
-          try {
-            mic.setMuted?.(true);
-            mic.stop();
-          } catch {
-            // ignore
-          }
-          if (vs) {
+          const finishClose = async () => {
             try {
-              vs.flushAudio?.();
-              await new Promise<void>((resolve) => {
-                finalWaitResolve = resolve;
-                window.setTimeout(resolve, 750);
-              });
+              mic.setMuted?.(true);
+              mic.stop();
             } catch {
               // ignore
             }
-            try {
-              await vs.close?.();
-            } catch {
-              // ignore
+            if (vs) {
+              const cur = vs;
+              vs = null;
+              try {
+                cur.flushAudio?.();
+                await new Promise<void>((resolve) => {
+                  finalWaitResolve = resolve;
+                  window.setTimeout(resolve, 650);
+                });
+              } catch {
+                // ignore
+              }
+              try {
+                // Anna VoiceSession terminates via end() (NOT close())
+                await (cur.end?.() ?? cur.close?.());
+              } catch {
+                // ignore
+              } finally {
+                if (activeVoiceSession === cur) activeVoiceSession = null;
+              }
             }
-            vs = null;
-          }
+          };
+          pendingVoiceEnd = finishClose().finally(() => {
+            pendingVoiceEnd = null;
+          });
+          await pendingVoiceEnd;
         },
       };
     },
