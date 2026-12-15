@@ -31,6 +31,7 @@ import type {
   ScenarioType,
   ThemeCategory,
   ThemeConfig,
+  ThemeMood,
 } from "../../domain/schema/deck";
 import { BUILT_IN_THEMES, buildBrandTheme } from "../../domain/theme/themes";
 import {
@@ -51,7 +52,7 @@ import {
 } from "../i18n/strings";
 import { SlideCanvas } from "./SlideCanvas";
 import { CirArrowUpRight, DraftingStatusPill, PrismMark } from "./CirrusPrimitives";
-import { ThemePosterCard } from "./ThemePosterCard";
+import { AutoDesignPosterCard, ThemePosterCard } from "./ThemePosterCard";
 
 export interface CreationRequest {
   topic: string;
@@ -303,13 +304,15 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const [language, setLanguage] = useState<DeckLanguage>("auto");
   const [customLanguageMode, setCustomLanguageMode] = useState(false);
   const [customLanguage, setCustomLanguage] = useState("");
-  const [themeId, setThemeId] = useState("swiss-editorial");
+  const [themeId, setThemeId] = useState("auto");
   const [customTheme, setCustomTheme] = useState<ThemeConfig | undefined>(undefined);
   const [useWebSearch, setUseWebSearch] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
 
   // Gallery filters & search
+  const [plazaTab, setPlazaTab] = useState<"all" | "styles" | "starters">("all");
   const [themeFilter, setThemeFilter] = useState<"all" | "light" | "dark">("all");
+  const [moodFilter, setMoodFilter] = useState<"all" | ThemeMood>("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | ThemeCategory>("all");
   const [styleQuery, setStyleQuery] = useState("");
 
@@ -419,9 +422,29 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     [customTheme],
   );
 
+  const resolveAutoThemeId = (rawTopic: string, scen: ScenarioType): string => {
+    const q = `${rawTopic} ${scen}`.toLowerCase();
+    if (/医疗|健康|生物|临床|医药|biotech|health|clinic/.test(q)) return "clinical-teal";
+    if (/学术|论文|答辩|科研|研究|thesis|paper|academic/.test(q)) return "academic-paper";
+    if (/课程|教学|讲义|教育|环保|esg|course|lecture/.test(q)) return "forest-monograph";
+    if (/融资|路演|投研|财报|并购|series|pitch|investor|finance/.test(q)) return "midnight-finance";
+    if (/工业|制造|新能源|硬件|汽车|芯片|ev|hardware/.test(q)) return "carbon-industrial";
+    if (/安全|开源|研发|云原生|运维|架构|devops|infra|security/.test(q)) return "cyber-mint";
+    if (/文化|国风|东方|美学|艺术|文旅|culture/.test(q)) return "ink-rice-paper";
+    if (/品牌|营销|消费|传播|时尚|活动|brand|campaign|launch/.test(q)) return "sunset-atelier";
+    if (/发布|ai|agent|大模型|科技|产品|saas|keynote|product/.test(q)) return "obsidian-tech";
+    if (/提案|政企|咨询|战略|board|strategy|consulting/.test(q)) return "executive-slate";
+    return "swiss-editorial";
+  };
+
+  const effectiveThemeId =
+    themeId === "auto"
+      ? resolveAutoThemeId(topic, customScenario.trim() || scenario)
+      : themeId;
+
   const selectedTheme = useMemo(
-    () => allThemes.find((th) => th.id === themeId) ?? allThemes[0],
-    [allThemes, themeId],
+    () => allThemes.find((th) => th.id === effectiveThemeId) ?? allThemes[0],
+    [allThemes, effectiveThemeId],
   );
 
   const activeStageEntry = useMemo(
@@ -455,6 +478,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     return allThemes.filter((th) => {
       if (themeFilter === "light" && th.isDark) return false;
       if (themeFilter === "dark" && !th.isDark) return false;
+      if (moodFilter !== "all" && th.mood && th.mood !== moodFilter) return false;
       if (categoryFilter !== "all" && th.category && th.category !== categoryFilter) return false;
       if (!q) return true;
       const hay = [
@@ -468,7 +492,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [allThemes, themeFilter, categoryFilter, styleQuery]);
+  }, [allThemes, themeFilter, moodFilter, categoryFilter, styleQuery]);
 
   const filteredShowcases = useMemo(() => {
     const q = styleQuery.trim().toLowerCase();
@@ -518,13 +542,27 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const handleLogoExtract = async (file: File | undefined) => {
     if (!file) return;
     try {
+      if (/\.(pptx|potx)$/i.test(file.name)) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const parsed = await parseUploadedFile({ name: file.name, bytes });
+        if (parsed.extractedTheme) {
+          setCustomTheme(parsed.extractedTheme);
+          setThemeId(parsed.extractedTheme.id);
+          setStageFollowTheme(true);
+          return;
+        }
+      }
       const hex = await extractDominantHexFromImage(file);
       const custom = buildBrandTheme(hex, file.name.replace(/\.[^.]+$/, ""));
       setCustomTheme(custom);
       setThemeId(custom.id);
       setStageFollowTheme(true);
     } catch {
-      setParseWarning(isEn ? "Could not read logo image colors." : "无法读取该 Logo 图片的颜色。");
+      setParseWarning(
+        isEn
+          ? "Could not extract colors from that file."
+          : "无法从该文件提取品牌风格，请尝试常见图片或 .pptx 文件。",
+      );
     }
   };
 
@@ -684,13 +722,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     setStageSlideIdx(0);
     setStageFollowTheme(true);
     setScenario(
-      meta.category === "finance"
+      meta.category === "pitch" || meta.category === "brand"
         ? "pitch"
-        : meta.category === "academic"
+        : meta.category === "academic" || meta.category === "education"
           ? "academic"
-          : meta.category === "creative"
-            ? "pitch"
-            : "executive",
+          : "executive",
     );
     setCustomScenario("");
     setLightboxId(null);
@@ -712,7 +748,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       density,
       aspectRatio,
       language: effectiveLanguage,
-      themeId,
+      themeId: effectiveThemeId,
       customTheme,
       useWebSearch,
       uploadedSources,
@@ -734,11 +770,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   const categoryOptions: Array<{ id: "all" | ThemeCategory; label: string }> = [
     { id: "all", label: isEn ? "All" : "全部" },
-    { id: "executive", label: isEn ? "Executive" : "汇报复盘" },
-    { id: "tech", label: isEn ? "Tech & Launch" : "科技发布" },
-    { id: "finance", label: isEn ? "Pitch & Finance" : "金融路演" },
-    { id: "academic", label: isEn ? "Academic & Edu" : "学术教学" },
-    { id: "creative", label: isEn ? "Brand & Design" : "品牌创意" },
+    { id: "strategy", label: isEn ? "Strategy" : "战略汇报" },
+    { id: "pitch", label: isEn ? "Pitch & IR" : "融资路演" },
+    { id: "product", label: isEn ? "Product & AI" : "产品发布" },
+    { id: "data", label: isEn ? "Data & Bio" : "数据分析" },
+    { id: "academic", label: isEn ? "Academic" : "学术答辩" },
+    { id: "education", label: isEn ? "Education" : "教育课程" },
+    { id: "brand", label: isEn ? "Brand & Art" : "品牌营销" },
+    { id: "engineering", label: isEn ? "Engineering" : "工程架构" },
   ];
 
   const formatTimer = (sec: number) =>
@@ -804,7 +843,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => onCreateBlank(aspectRatio, themeId)}
+            onClick={() => onCreateBlank(aspectRatio, effectiveThemeId)}
             className="cir-btn-ghost hidden sm:inline-flex"
             style={{ height: 32, padding: "0 12px", fontSize: 12 }}
             title={isEn ? "Start editing from a blank slide" : "跳过 AI，从空白画布手动制作"}
@@ -861,7 +900,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       <input
         ref={logoInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.pptx,.potx"
         className="hidden"
         onChange={(e) => {
           void handleLogoExtract(e.target.files?.[0]);
@@ -1512,6 +1551,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         theme={stageTheme}
                         density={density}
                         aspectRatio={aspectRatio}
+                        fontPreset={stageTheme.recommendedFont ?? "sans"}
                         slideNumber={safeStageIdx + 1}
                         interactive={false}
                       />
@@ -1675,57 +1715,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                 </section>
               )}
 
-              {/* Focused 1-Row Starter Templates Preview (Full 8 live in Templates tab) */}
-              <section>
-                <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 className="m-0 text-[16px] font-semibold tracking-tight">
-                      {isEn ? "Featured Starter Decks" : "精选场景模板"}
-                    </h2>
-                    <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
-                      {isEn
-                        ? "Hover to preview in the stage above, or open directly to customize."
-                        : "悬停可在上方实时预览，点击「预览」可大图翻页，点击「编辑」直接上手改稿。"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setNavView("templates")}
-                    className="cir-btn-ghost"
-                    style={{ height: 32 }}
-                  >
-                    <span>{isEn ? "All 8 Templates & 16 Styles" : "浏览全部 8 套模板与 16 套风格"}</span>
-                    <CirArrowUpRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-                  {showcasePreviews.slice(0, 4).map(({ item, deck, theme }, cardIndex) => (
-                    <ShowcaseGridCard
-                      key={item.id}
-                      item={item}
-                      deck={deck}
-                      theme={theme}
-                      cardIndex={cardIndex}
-                      isEn={isEn}
-                      slidesUnit={t.slidesUnit}
-                      activeInStage={stageShowcaseId === item.id}
-                      onOpen={() => onLoadDemo(item.id)}
-                      onInspect={() => {
-                        setLightboxId(item.id);
-                        setLightboxSlideIdx(0);
-                      }}
-                      onStagePreview={() => {
-                        setStageShowcaseId(item.id);
-                        setStageSlideIdx(1 % deck.slides.length);
-                        setStageFollowTheme(false);
-                      }}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              {/* Focused Visual Styles Picker (8 curated on Studio; full 16 + search in Templates tab) */}
+              {/* Unified High-Craft Visual Styles Gallery (Zero confusing duplicate starter row on Home!) */}
               <section className="pb-6">
                 <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1734,8 +1724,8 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                     </h2>
                     <p className="mt-0.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
                       {isEn
-                        ? "Click any style to see it live on the preview stage above."
-                        : "点击任意风格立刻在上方预览画布中生效，也可上传企业 Logo 提取品牌色。"}
+                        ? "Pick a curated look (live preview above) or let AI curate automatically."
+                        : "点选即刻在上方实时换装（配色 + 字体联动），也可交给 AI 自动设计。"}
                     </p>
                   </div>
 
@@ -1766,19 +1756,36 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       type="button"
                       onClick={() => logoInputRef.current?.click()}
                       className="cir-btn-ghost"
-                      style={{ height: 34 }}
+                      style={{ height: 32, padding: "0 12px", fontSize: 12 }}
                     >
-                      <span>{isEn ? "+ Match Logo" : "+ 上传 Logo 取色"}</span>
+                      <span>{isEn ? "+ Logo / .pptx" : "+ Logo / 旧 PPT 提取"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNavView("templates")}
+                      className="cir-btn-ghost"
+                      style={{ height: 32, padding: "0 12px", fontSize: 12 }}
+                    >
+                      <span>{isEn ? "All 16 Styles & Decks" : "全部 16 套风格与成品样稿"}</span>
+                      <CirArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-                  {filteredThemes.slice(0, 8).map((th) => (
+                  <AutoDesignPosterCard
+                    selected={themeId === "auto"}
+                    isEn={isEn}
+                    onSelect={() => {
+                      setThemeId("auto");
+                      setStageFollowTheme(true);
+                    }}
+                  />
+                  {filteredThemes.slice(0, 7).map((th) => (
                     <ThemePosterCard
                       key={th.id}
                       theme={th}
-                      selected={th.id === themeId}
+                      selected={themeId === th.id}
                       isEn={isEn}
                       onSelect={() => {
                         setThemeId(th.id);
@@ -1793,28 +1800,59 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
           {/* Dedicated Templates & Styles Explorer View */}
           {navView === "templates" && (
-            <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-7 px-6 py-8">
+            <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6 px-6 py-8">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="m-0 text-xl font-semibold tracking-tight">
-                    {isEn ? "Templates & Visual Styles" : "模板与风格广场"}
-                  </h1>
-                  <p className="mt-1 mb-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
-                    {isEn
-                      ? "Filter by scenario, light/dark mood, or search keywords. Preview any multi-slide deck before starting."
-                      : "按行业场景与明暗色系筛选，支持大图翻页预览或直接套用同款风格创作。"}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h1 className="m-0 text-xl font-semibold tracking-tight">
+                      {isEn ? "Templates & Visual Styles" : "模板广场"}
+                    </h1>
+                    <div className="cir-tabs" role="tablist" aria-label="Plaza View Mode">
+                      {(
+                        [
+                          ["all", isEn ? "All" : "全部"],
+                          ["styles", isEn ? `Styles (${allThemes.length})` : `视觉风格 (${allThemes.length})`],
+                          ["starters", isEn ? `Starter Decks (${SHOWCASE_ITEMS.length})` : `成品样稿 (${SHOWCASE_ITEMS.length})`],
+                        ] as const
+                      ).map(([id, lbl]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          data-active={plazaTab === id}
+                          onClick={() => setPlazaTab(id)}
+                          className="cir-tab"
+                          style={{ height: 26, padding: "0 12px", fontSize: 12 }}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="mt-1.5 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+                    {plazaTab === "styles"
+                      ? isEn
+                        ? "Visual Styles set the colors, typography & cover mood for your new AI presentation."
+                        : "视觉风格决定 AI 生成新 PPT 的配色、字体与封面美学，点击直接应用到创作台。"
+                      : plazaTab === "starters"
+                        ? isEn
+                          ? "Starter Decks are complete multi-slide examples — preview full slides or open to edit directly."
+                          : "成品样稿是已写好内容的多页完整 PPT，可直接大图翻页参考或一键打开改字。"
+                        : isEn
+                          ? "Visual Styles customize how AI designs your deck; Starter Decks are full multi-slide examples you can edit directly."
+                          : "「视觉风格」用于设定 AI 生成新 PPT 的外观与字体；「成品样稿」是已写好内容的多页完整示例，可直接打开改字。"}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="cir-input-pill w-60" style={{ height: 36 }}>
+                  <label className="cir-input-pill w-56" style={{ height: 34 }}>
                     <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--ink-muted)" }} />
                     <input
                       ref={searchInputRef}
                       type="search"
                       value={styleQuery}
                       onChange={(e) => setStyleQuery(e.target.value)}
-                      placeholder={isEn ? "Search templates & styles…" : "搜索模板、风格、行业…"}
+                      placeholder={isEn ? "Search…" : "搜索行业、风格…"}
                       className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none placeholder:text-[#8a93a3]"
                     />
                     <kbd className="cir-kbd">⌘ K</kbd>
@@ -1823,13 +1861,14 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                     type="button"
                     onClick={() => logoInputRef.current?.click()}
                     className="cir-btn-ghost"
-                    style={{ height: 36 }}
+                    style={{ height: 34, fontSize: 12 }}
                   >
-                    <span>{isEn ? "+ Match Logo" : "+ 上传 Logo 取色"}</span>
+                    <span>{isEn ? "+ Logo / .pptx" : "+ Logo / 旧 PPT 提取"}</span>
                   </button>
                 </div>
               </div>
 
+              {/* Refined 8-Scenario Filter + Visual Mood Filter */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {categoryOptions.map((cat) => {
@@ -1839,7 +1878,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         key={cat.id}
                         type="button"
                         onClick={() => setCategoryFilter(cat.id)}
-                        className="cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition"
+                        className="cursor-pointer rounded-full border px-3 py-1 text-[12px] font-medium transition"
                         style={{
                           background: active ? "var(--brand)" : "var(--surface-1)",
                           borderColor: active ? "var(--brand)" : "var(--border-subtle)",
@@ -1852,33 +1891,87 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   })}
                 </div>
 
-                <div className="cir-tabs">
-                  {(
-                    [
-                      ["all", isEn ? "All" : "全部"],
-                      ["light", isEn ? "Light" : "浅色"],
-                      ["dark", isEn ? "Dark" : "深色"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      data-active={themeFilter === key}
-                      onClick={() => setThemeFilter(key)}
-                      className="cir-tab"
-                      style={{ height: 26, padding: "0 11px", fontSize: 12 }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                {plazaTab !== "starters" && (
+                  <div className="cir-tabs">
+                    {(
+                      [
+                        ["all", isEn ? "All Moods" : "全部氛围"],
+                        ["minimal", isEn ? "Light" : "浅色简约"],
+                        ["dark", isEn ? "Dark" : "深色科技"],
+                        ["warm", isEn ? "Warm" : "暖调刊物"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        data-active={moodFilter === key}
+                        onClick={() => {
+                          setMoodFilter(key);
+                          setThemeFilter("all");
+                        }}
+                        className="cir-tab"
+                        style={{ height: 26, padding: "0 10px", fontSize: 11.5 }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {filteredShowcases.length > 0 && (
+              {(plazaTab === "all" || plazaTab === "styles") && (
                 <section>
-                  <h2 className="mb-3 mt-0 text-[15px] font-semibold">
-                    {isEn ? "Multi-Slide Starter Decks" : "多页实战模板"}
-                  </h2>
+                  <div className="mb-3 flex items-baseline justify-between">
+                    <h2 className="m-0 text-[15px] font-semibold">
+                      {isEn
+                        ? `Visual Styles (${filteredThemes.length})`
+                        : `视觉风格主题（${filteredThemes.length} 套）`}
+                    </h2>
+                    <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                      {isEn ? "Controls palette & font for AI generation" : "设定配色与字体 · 生成你的专属内容"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                    {categoryFilter === "all" && moodFilter === "all" && !styleQuery.trim() && (
+                      <AutoDesignPosterCard
+                        selected={themeId === "auto"}
+                        isEn={isEn}
+                        onSelect={() => {
+                          setThemeId("auto");
+                          setStageFollowTheme(true);
+                          setNavView("create");
+                        }}
+                      />
+                    )}
+                    {filteredThemes.map((th) => (
+                      <ThemePosterCard
+                        key={th.id}
+                        theme={th}
+                        selected={themeId === th.id}
+                        isEn={isEn}
+                        onSelect={() => {
+                          setThemeId(th.id);
+                          setStageFollowTheme(true);
+                          setNavView("create");
+                        }}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(plazaTab === "all" || plazaTab === "starters") && filteredShowcases.length > 0 && (
+                <section>
+                  <div className="mb-3 flex items-baseline justify-between">
+                    <h2 className="m-0 text-[15px] font-semibold">
+                      {isEn
+                        ? `Multi-Slide Starter Decks (${filteredShowcases.length})`
+                        : `多页成品样稿（${filteredShowcases.length} 套）`}
+                    </h2>
+                    <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                      {isEn ? "Complete example decks you can preview or edit directly" : "含完整内容结构 · 可翻页预览或直接改字"}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
                     {filteredShowcases.map(({ item, deck, theme }, cardIndex) => (
                       <ShowcaseGridCard
@@ -1901,29 +1994,6 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   </div>
                 </section>
               )}
-
-              <section>
-                <h2 className="mb-3 mt-0 text-[15px] font-semibold">
-                  {isEn
-                    ? `Visual Styles (${filteredThemes.length})`
-                    : `视觉配色风格（${filteredThemes.length} 套）`}
-                </h2>
-                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-                  {filteredThemes.map((th) => (
-                    <ThemePosterCard
-                      key={th.id}
-                      theme={th}
-                      selected={th.id === themeId}
-                      isEn={isEn}
-                      onSelect={() => {
-                        setThemeId(th.id);
-                        setStageFollowTheme(true);
-                        setNavView("create");
-                      }}
-                    />
-                  ))}
-                </div>
-              </section>
             </div>
           )}
 

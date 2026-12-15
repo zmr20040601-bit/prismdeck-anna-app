@@ -170,7 +170,17 @@ export interface SlideAST {
   citationIds: string[];
 }
 
-export type ThemeCategory = "executive" | "tech" | "creative" | "academic" | "finance";
+export type ThemeCategory =
+  | "strategy"
+  | "pitch"
+  | "product"
+  | "data"
+  | "academic"
+  | "education"
+  | "brand"
+  | "engineering";
+
+export type ThemeMood = "minimal" | "dark" | "warm";
 
 export interface ThemeConfig {
   id: string;
@@ -187,6 +197,8 @@ export interface ThemeConfig {
   isDark?: boolean;
   isCustom?: boolean;
   category?: ThemeCategory;
+  mood?: ThemeMood;
+  recommendedFont?: FontPreset;
   tagline?: string;
   taglineZh?: string;
   tags?: string[];

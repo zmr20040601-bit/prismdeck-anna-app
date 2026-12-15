@@ -300,7 +300,15 @@ export interface ShowcaseMeta {
   id: ShowcaseId;
   labelZh: string;
   labelEn: string;
-  category: "executive" | "tech" | "creative" | "academic" | "finance";
+  category:
+    | "strategy"
+    | "pitch"
+    | "product"
+    | "data"
+    | "academic"
+    | "education"
+    | "brand"
+    | "engineering";
   themeId: string;
   promptSeedZh: string;
   promptSeedEn: string;
@@ -311,7 +319,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "startup-pitch",
     labelZh: "创业融资路演",
     labelEn: "Startup Pitch",
-    category: "finance",
+    category: "pitch",
     themeId: "obsidian-tech",
     promptSeedZh: "新能源 AI 调度平台 A 轮融资路演：行业痛点、核心技术壁垒、商业化增速与融资规划",
     promptSeedEn: "Series A pitch deck for an AI energy optimization platform covering traction, moat, and use of funds",
@@ -320,7 +328,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "executive-review",
     labelZh: "季度业务复盘",
     labelEn: "Q3 Business Review",
-    category: "executive",
+    category: "strategy",
     themeId: "swiss-editorial",
     promptSeedZh: "Q3 产品增长与经营复盘汇报：核心 KPI 达成、增长归因、关键挑战与 Q4 决策事项",
     promptSeedEn: "Q3 product growth and operating review: core KPIs, retention drivers, and Q4 strategic decisions",
@@ -329,7 +337,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "product-launch",
     labelZh: "新品发布演讲",
     labelEn: "Product Keynote",
-    category: "tech",
+    category: "product",
     themeId: "monochrome-noir",
     promptSeedZh: "新一代智能协作套件 3.0 发布会主题演讲：设计理念、性能突破与典型应用场景",
     promptSeedEn: "Flagship keynote launching version 3.0 creative workspace: core breakthroughs and live workflow demos",
@@ -347,7 +355,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "data-insights",
     labelZh: "行业数据洞察",
     labelEn: "Data & Insights",
-    category: "finance",
+    category: "data",
     themeId: "midnight-finance",
     promptSeedZh: "2026 亚太企业 AI 预算与回报洞察报告：市场规模、预算结构拆解与头部企业 ROI 对比",
     promptSeedEn: "2026 APAC enterprise AI budget insights: spending mix, payback period, and top-quartile ROI",
@@ -356,7 +364,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "course-lecture",
     labelZh: "高校专题教学",
     labelEn: "Course Lecture",
-    category: "academic",
+    category: "education",
     themeId: "forest-monograph",
     promptSeedZh: "深度学习核心专题课程讲义：从第一性原理讲透自注意力机制的几何直觉与计算步骤",
     promptSeedEn: "Graduate seminar lecture explaining self-attention mechanisms from first principles with step-by-step intuition",
@@ -365,7 +373,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "consulting-proposal",
     labelZh: "咨询战略提案",
     labelEn: "Strategy Proposal",
-    category: "executive",
+    category: "strategy",
     themeId: "executive-slate",
     promptSeedZh: "全球供应链韧性升级与降本增效战略提案：痛点诊断、三大抓手收益测算与 12 个月路线图",
     promptSeedEn: "Management consulting proposal for global supply chain resilience: levers, ROI table, and 12-month roadmap",
@@ -374,7 +382,7 @@ export const SHOWCASE_ITEMS: ShowcaseMeta[] = [
     id: "brand-campaign",
     labelZh: "品牌营销策划",
     labelEn: "Brand Playbook",
-    category: "creative",
+    category: "brand",
     themeId: "sunset-atelier",
     promptSeedZh: "2026 秋季新消费品牌全渠道整合营销策划案：品牌主张升级、达人矩阵与 6 周投放转化目标",
     promptSeedEn: "Autumn 2026 omnichannel brand launch playbook: creative positioning, creator seeding, and ROAS targets",

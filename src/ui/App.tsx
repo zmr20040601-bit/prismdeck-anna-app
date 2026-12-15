@@ -308,6 +308,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       language: req.language,
       density: req.density,
       aspectRatio: req.aspectRatio,
+      fontPreset: getThemeById(req.themeId, req.customTheme).recommendedFont ?? "sans",
       themeId: req.themeId,
       customTheme: req.customTheme,
       slides,
