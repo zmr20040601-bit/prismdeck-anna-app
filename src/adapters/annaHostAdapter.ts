@@ -97,6 +97,27 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
   const initialTheme: "light" | "dark" = runtime.theme === "dark" ? "dark" : "light";
   const initialLocale = normalizeLocale(runtime.locale ?? (typeof navigator !== "undefined" ? navigator.language : "zh-CN"));
 
+  let activeFallbackPrefs: { hints: Array<{ name: string }> } | undefined;
+
+  const FALLBACK_PREFS_LIST: Array<{ hints: Array<{ name: string }> }> = [
+    { hints: [{ name: "gemini" }, { name: "claude" }, { name: "gpt" }] },
+    { hints: [{ name: "qwen" }, { name: "deepseek" }, { name: "gpt-4o-mini" }] },
+  ];
+
+  const isUpstreamModelUnavailable = (err: unknown): boolean => {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    return /OpenAIModelNotFoundError|no longer available|no provider serves this model|model_not_found|Error code:\s*404/i.test(
+      msg,
+    );
+  };
+
+  const formatModelUnavailableError = (err: HostApiError): HostApiError =>
+    new HostApiError(
+      err.code || "model_unavailable",
+      `当前 Anna 账号默认模型已下线（${err.message}）。请在 Anna 设置中切换默认大模型（如 Gemini / Claude / GPT）后重试。`,
+      err.details,
+    );
+
   const uploadFileBytes = async (
     path: string,
     bytes: Uint8Array,
@@ -188,7 +209,7 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
     },
 
     async llmComplete({ systemPrompt, messages, maxTokens = 2048, temperature = 0.4 }) {
-      try {
+      const invokeOnce = async (modelPreferences?: { hints: Array<{ name: string }> }) => {
         const res = unwrapRpc<any>(
           await runtime.llm.complete({
             systemPrompt,
@@ -199,6 +220,7 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
             maxTokens,
             temperature,
             thinking: false,
+            ...(modelPreferences ? { modelPreferences } : {}),
           }),
         );
         const text = String(res.content?.text ?? "");
@@ -224,29 +246,48 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
           outputTokens,
           quotaConsumed: Number(res._meta?.quotaConsumed ?? 0),
         };
+      };
+
+      try {
+        return await invokeOnce(activeFallbackPrefs);
       } catch (err) {
-        throw normalizeError(err);
+        const norm = normalizeError(err);
+        if (!isUpstreamModelUnavailable(norm)) throw norm;
+        for (const prefs of FALLBACK_PREFS_LIST) {
+          if (prefs === activeFallbackPrefs) continue;
+          try {
+            const recovered = await invokeOnce(prefs);
+            activeFallbackPrefs = prefs;
+            return recovered;
+          } catch (fbErr) {
+            const fbNorm = normalizeError(fbErr);
+            if (!isUpstreamModelUnavailable(fbNorm)) throw fbNorm;
+          }
+        }
+        throw formatModelUnavailableError(norm);
       }
     },
 
     async llmStream({ systemPrompt, messages, maxTokens = 10000, temperature = 0.4 }, onToken) {
-      try {
-        if (typeof runtime.llm?.stream !== "function") {
-          const fallback = await this.llmComplete({
-            systemPrompt,
-            messages,
-            maxTokens: Math.min(8192, maxTokens),
-            temperature,
-          });
-          onToken(fallback.text);
-          return fallback;
-        }
+      if (typeof runtime.llm?.stream !== "function") {
+        const fallback = await this.llmComplete({
+          systemPrompt,
+          messages,
+          maxTokens: Math.min(8192, maxTokens),
+          temperature,
+        });
+        onToken(fallback.text);
+        return fallback;
+      }
+
+      const streamOnce = async (modelPreferences?: { hints: Array<{ name: string }> }) => {
         const stream = await runtime.llm.stream({
           systemPrompt,
           messages,
           maxTokens,
           temperature,
           thinking: false,
+          ...(modelPreferences ? { modelPreferences } : {}),
         });
         let accumulated = "";
         let sawComplete = false;
@@ -299,6 +340,10 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
         }
         if (!finalMeta.text) finalMeta.text = accumulated;
         return finalMeta;
+      };
+
+      try {
+        return await streamOnce(activeFallbackPrefs);
       } catch (err) {
         const norm = normalizeError(err);
         // Feature-detect older hosts without llm.stream (-32601 / not_implemented)
@@ -311,6 +356,20 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
           });
           onToken(fallback.text);
           return fallback;
+        }
+        if (isUpstreamModelUnavailable(norm)) {
+          for (const prefs of FALLBACK_PREFS_LIST) {
+            if (prefs === activeFallbackPrefs) continue;
+            try {
+              const recovered = await streamOnce(prefs);
+              activeFallbackPrefs = prefs;
+              return recovered;
+            } catch (fbErr) {
+              const fbNorm = normalizeError(fbErr);
+              if (!isUpstreamModelUnavailable(fbNorm)) throw fbNorm;
+            }
+          }
+          throw formatModelUnavailableError(norm);
         }
         throw norm;
       }

@@ -176,4 +176,48 @@ describe("Anna Host API adapter & APS asset durability", () => {
 
     fetchSpy.mockRestore();
   });
+
+  it("auto-recovers with fallback modelPreferences when user default upstream model returns 404 ModelNotFound", async () => {
+    const completeMock = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: "upstream_error",
+        message: "OpenAIModelNotFoundError: Error code: 404 - xiaomi/mimo-v2.5 is no longer available on OpenRouter",
+      })
+      .mockResolvedValueOnce({
+        role: "assistant",
+        content: { type: "text", text: '{"recovered":true}' },
+        model: "google/gemini-2.5-flash",
+        stopReason: "endTurn",
+        usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 },
+        _meta: { quotaConsumed: 0.5 },
+      });
+
+    const fakeRuntime = {
+      theme: "light" as const,
+      locale: "zh-CN",
+      entryPayload: null,
+      onThemeChange: () => () => {},
+      onLocaleChange: () => () => {},
+      on: () => () => {},
+      window: { set_title: vi.fn(async () => ({})) },
+      llm: { complete: completeMock, stream: vi.fn(), catalog: vi.fn() },
+      web: {},
+      image: {},
+      storage: {},
+      files: {},
+      share: {},
+    };
+
+    const host = createAnnaHostAdapter(fakeRuntime);
+    const res = await host.llmComplete({ messages: [{ role: "user", content: "outline" }] });
+    expect(res.text).toBe('{"recovered":true}');
+    expect(res.model).toBe("google/gemini-2.5-flash");
+    expect(completeMock).toHaveBeenCalledTimes(2);
+    expect(completeMock.mock.calls[1][0]).toEqual(
+      expect.objectContaining({
+        modelPreferences: expect.objectContaining({ hints: expect.any(Array) }),
+      }),
+    );
+  });
 });
