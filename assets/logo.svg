@@ -1,0 +1,55 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="bgGlow" cx="38%" cy="28%" r="78%">
+      <stop offset="0%" stop-color="#1E2634" />
+      <stop offset="55%" stop-color="#0E1116" />
+      <stop offset="100%" stop-color="#090B0F" />
+    </radialGradient>
+    <linearGradient id="prismLeft" x1="150" y1="112" x2="256" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E6ECF5" />
+    </linearGradient>
+    <linearGradient id="prismRight" x1="256" y1="112" x2="386" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4A90F7" />
+      <stop offset="100%" stop-color="#2268D8" />
+    </linearGradient>
+    <linearGradient id="beamMain" x1="304" y1="242" x2="462" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#2E7DEF" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="beamSub" x1="316" y1="276" x2="454" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.04" />
+    </linearGradient>
+    <filter id="softGlow" x="250" y="130" width="240" height="190" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="12" />
+    </filter>
+  </defs>
+
+  <!-- Full-bleed dark studio canvas so platform square/squircle crop looks seamless -->
+  <rect width="512" height="512" fill="url(#bgGlow)" />
+
+  <!-- Subtle architectural grid halo behind prism -->
+  <circle cx="256" cy="256" r="172" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1.5" />
+  <circle cx="256" cy="256" r="118" stroke="#2E7DEF" stroke-opacity="0.10" stroke-width="1.5" />
+
+  <!-- Incoming thin white light ray from left -->
+  <line x1="60" y1="296" x2="184" y2="256" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="5" stroke-linecap="round" />
+
+  <!-- Soft refractive glow -->
+  <path d="M300 242L464 188L464 252L312 276Z" fill="#2E7DEF" fill-opacity="0.22" filter="url(#softGlow)" />
+
+  <!-- Crisp outgoing refracted light beams -->
+  <line x1="300" y1="242" x2="444" y2="196" stroke="url(#beamMain)" stroke-width="14" stroke-linecap="round" />
+  <line x1="312" y1="274" x2="438" y2="254" stroke="url(#beamSub)" stroke-width="9" stroke-linecap="round" />
+
+  <!-- Geometric Origami Prism (matches in-app PrismMark) -->
+  <!-- Left white facet -->
+  <path d="M256 108L392 372H120L256 108Z" fill="url(#prismLeft)" />
+  <!-- Right electric blue refractive facet -->
+  <path d="M256 108L392 372H256V108Z" fill="url(#prismRight)" fill-opacity="0.86" />
+  <!-- Inner geometric shadow fold -->
+  <path d="M188 372L256 240L324 372H188Z" fill="#0E1116" fill-opacity="0.22" />
+  <!-- Crisp center spine highlight -->
+  <line x1="256" y1="112" x2="256" y2="370" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="2.5" />
+</svg>

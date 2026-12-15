@@ -30,6 +30,7 @@
     "browser_permissions": ["fullscreen", "screen-wake-lock", "microphone"],
     "csp_overrides": {
       "img-src": ["'self'", "data:", "blob:", "https:"],
+      "media-src": ["'self'", "data:", "blob:", "https:"],
       "connect-src": ["'self'", "https:"]
     },
     "form_factors": ["desktop"]
