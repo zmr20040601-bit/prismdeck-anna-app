@@ -541,30 +541,62 @@ body,
 }
 
 @keyframes pdTransFade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes pdTransSlide {
-  from { opacity: 0.25; transform: translateX(34px); }
-  to { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(14%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @keyframes pdTransZoom {
-  from { opacity: 0.25; transform: scale(0.93); }
-  to { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes pdTransLift {
-  from { opacity: 0.2; transform: translateY(22px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(12%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
-.pd-trans-none { animation: none; }
-.pd-trans-fade { animation: pdTransFade 380ms cubic-bezier(0.22, 1, 0.36, 1); }
-.pd-trans-slide { animation: pdTransSlide 380ms cubic-bezier(0.22, 1, 0.36, 1); }
-.pd-trans-zoom { animation: pdTransZoom 360ms cubic-bezier(0.22, 1, 0.36, 1); }
-.pd-trans-lift { animation: pdTransLift 360ms cubic-bezier(0.22, 1, 0.36, 1); }
+.pd-trans-none {
+  animation: none;
+}
+.pd-trans-fade {
+  animation: pdTransFade 620ms ease-out both;
+}
+.pd-trans-slide {
+  animation: pdTransSlide 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pd-trans-zoom {
+  animation: pdTransZoom 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.pd-trans-lift {
+  animation: pdTransLift 580ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
 
 @keyframes pdShowcaseSwap {
   from {

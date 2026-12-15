@@ -262,7 +262,7 @@ export function buildShareHtml(
         .filter(Boolean)
         .join("\n");
 
-      return `<section class="pd-slide" data-index="${idx}" data-notes="${escapeHtml(notesBlock)}"><div class="pd-frame" style="background:${theme.bg};font-family:${escapeHtml(getFontSpec(deck.fontPreset).cssFamily)};">${inner}</div></section>`;
+      return `<section class="pd-slide" data-index="${idx}" data-transition="${slide.transition ?? "none"}" data-notes="${escapeHtml(notesBlock)}"><div class="pd-frame" style="background:${theme.bg};font-family:${escapeHtml(getFontSpec(deck.fontPreset).cssFamily)};">${inner}</div></section>`;
     })
     .join("\n");
 
@@ -283,6 +283,14 @@ export function buildShareHtml(
   .pd-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:18px}
   .pd-slide{display:none;width:100%;max-width:${ratio === "9:16" ? "440px" : "1180px"}}
   .pd-slide.active{display:block}
+  @keyframes pdFade{from{opacity:0}to{opacity:1}}
+  @keyframes pdSlide{from{opacity:0;transform:translateX(14%)}to{opacity:1;transform:translateX(0)}}
+  @keyframes pdZoom{from{opacity:0;transform:scale(0.82)}to{opacity:1;transform:scale(1)}}
+  @keyframes pdLift{from{opacity:0;transform:translateY(12%) scale(0.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+  .pd-slide.active[data-transition="fade"]{animation:pdFade 620ms ease-out both}
+  .pd-slide.active[data-transition="slide"]{animation:pdSlide 560ms cubic-bezier(.22,1,.36,1) both}
+  .pd-slide.active[data-transition="zoom"]{animation:pdZoom 560ms cubic-bezier(.16,1,.3,1) both}
+  .pd-slide.active[data-transition="lift"]{animation:pdLift 580ms cubic-bezier(.16,1,.3,1) both}
   .pd-frame{position:relative;width:100%;aspect-ratio:${ratio === "9:16" ? "9/16" : "16/9"};container-type:inline-size;border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
   .pd-notes{display:none;max-width:1180px;width:calc(100% - 36px);margin:0 auto 16px;padding:12px 16px;border-radius:10px;background:#161b24;border:1px solid #263042;font-size:13px;line-height:1.55;white-space:pre-wrap;color:#cbd5e1}
   .pd-notes.open{display:block}

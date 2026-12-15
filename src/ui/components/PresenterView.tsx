@@ -262,7 +262,20 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
           className="relative w-full max-w-5xl"
           style={{ cursor: laserOn ? "none" : "default" }}
         >
-          <div key={slide.id} className="pd-slide-enter">
+          <div
+            key={`${slide.id}-${index}-${slide.transition ?? "none"}`}
+            className={
+              slide.transition === "fade"
+                ? "pd-trans-fade"
+                : slide.transition === "slide"
+                  ? "pd-trans-slide"
+                  : slide.transition === "zoom"
+                    ? "pd-trans-zoom"
+                    : slide.transition === "lift"
+                      ? "pd-trans-lift"
+                      : "pd-trans-none"
+            }
+          >
             <SlideCanvas
               slide={slide}
               theme={theme}

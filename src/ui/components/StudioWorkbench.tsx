@@ -1417,6 +1417,24 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                         </button>
                       );
                     })}
+                    <div className="mt-1 border-t pt-1" style={{ borderColor: "var(--border-subtle)" }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cur = slide.transition ?? "none";
+                          onMutateDeck((prev) => ({
+                            ...prev,
+                            slides: prev.slides.map((s) => ({ ...s, transition: cur })),
+                          }));
+                          setTransitionNonce((n) => n + 1);
+                          setPopover(null);
+                        }}
+                        className="cir-hover-row w-full cursor-pointer rounded-xl px-2.5 py-1.5 text-left text-[11px] font-medium"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        {isEn ? "Apply to all slides" : "应用到全部页"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

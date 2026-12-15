@@ -154,5 +154,6 @@ describe("1:1 native-chart PPTX exporter & connect-src-none share HTML publisher
     expect(html).toContain("自定义浮动文本框");
     expect(html).toContain("核心徽章标签");
     expect(html).toContain("产品演示视频");
+    expect(html).toContain('data-transition="none"');
   });
 });
