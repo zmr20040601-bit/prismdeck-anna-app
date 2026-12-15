@@ -354,6 +354,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
 
   const [navView, setNavView] = useState<"create" | "templates" | "decks">("create");
   const [topic, setTopic] = useState(initialTopic);
+  const [isManualTopic, setIsManualTopic] = useState(Boolean(initialTopic.trim()));
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [slideCount, setSlideCount] = useState(8);
   const [customSlideInput, setCustomSlideInput] = useState("");
@@ -408,7 +409,10 @@ export const CreationHub: React.FC<CreationHubProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    if (initialTopic) setTopic(initialTopic);
+    if (initialTopic) {
+      setTopic(initialTopic);
+      setIsManualTopic(true);
+    }
   }, [initialTopic, prefillNonce]);
 
   // Close preferences popover on outside click / Escape
@@ -630,6 +634,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     const clean = text.trim();
     if (!clean) return;
     setTopic((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
+    setIsManualTopic(true);
     textareaRef.current?.focus();
   };
 
@@ -782,19 +787,67 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     );
   };
 
-  const applyTemplateToComposer = (meta: ShowcaseMeta, overrideThemeId?: string) => {
-    setNavView("create");
-    if (!overrideThemeId || !topic.trim()) {
-      setTopic(isEn ? meta.promptSeedEn : meta.promptSeedZh);
+  const getPromptSeedForTheme = (targetThemeId: string, fallbackMeta?: ShowcaseMeta): string => {
+    const directShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === targetThemeId);
+    if (directShowcase) {
+      return isEn ? directShowcase.promptSeedEn : directShowcase.promptSeedZh;
     }
-    setThemeId(overrideThemeId ?? meta.themeId);
-    setStageShowcaseId(meta.id);
+    const th = allThemes.find((item) => item.id === targetThemeId);
+    if (th) {
+      return isEn
+        ? `${th.name} presentation (${th.tagline ?? "structured deck"}): key thesis, supporting data, and next-step plan`
+        : `${th.nameZh}主题演示（${th.taglineZh ?? "专业汇报"}）：核心观点、关键数据支撑与落地路线`;
+    }
+    if (fallbackMeta) {
+      return isEn ? fallbackMeta.promptSeedEn : fallbackMeta.promptSeedZh;
+    }
+    return "";
+  };
+
+  const selectVisualStyle = (nextThemeId: string, switchToCreate = false) => {
+    setThemeId(nextThemeId);
+    setStageFollowTheme(true);
+    if (nextThemeId === "auto") {
+      if (!isManualTopic && topic.trim()) {
+        setTopic("");
+      }
+    } else {
+      const matchingShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === nextThemeId);
+      if (matchingShowcase) {
+        setStageShowcaseId(matchingShowcase.id);
+        setStageSlideIdx(0);
+      }
+      // Keep an auto-filled template prompt in sync when switching styles; never overwrite user-typed text
+      if (!isManualTopic && topic.trim()) {
+        setTopic(getPromptSeedForTheme(nextThemeId, matchingShowcase ?? activeStageEntry.item));
+      }
+    }
+    if (switchToCreate) setNavView("create");
+  };
+
+  const applyTemplateToComposer = (meta: ShowcaseMeta, overrideThemeId?: string) => {
+    const targetThemeId = overrideThemeId ?? meta.themeId;
+    setNavView("create");
+    if (!overrideThemeId || !isManualTopic) {
+      setTopic(
+        overrideThemeId
+          ? getPromptSeedForTheme(targetThemeId, meta)
+          : isEn
+            ? meta.promptSeedEn
+            : meta.promptSeedZh,
+      );
+      setIsManualTopic(false);
+    }
+    setThemeId(targetThemeId);
+    const matchingShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === targetThemeId);
+    setStageShowcaseId(matchingShowcase ? matchingShowcase.id : meta.id);
     setStageSlideIdx(0);
     setStageFollowTheme(true);
+    const scenCategory = matchingShowcase?.category ?? meta.category;
     setScenario(
-      meta.category === "pitch" || meta.category === "brand"
+      scenCategory === "pitch" || scenCategory === "brand"
         ? "pitch"
-        : meta.category === "academic" || meta.category === "education"
+        : scenCategory === "academic" || scenCategory === "education"
           ? "academic"
           : "executive",
     );
@@ -802,6 +855,11 @@ export const CreationHub: React.FC<CreationHubProps> = ({
     setLightboxId(null);
     setTimeout(() => textareaRef.current?.focus(), 60);
   };
+
+  const composerPlaceholder =
+    themeId === "auto"
+      ? t.promptPlaceholder
+      : getPromptSeedForTheme(effectiveThemeId, activeStageEntry.item) || t.promptPlaceholder;
 
   const canSubmit = (topic.trim().length > 0 || uploadedSources.length > 0) && !isGenerating;
   const effectiveScenario: ScenarioType = customScenario.trim() || scenario;
@@ -1071,14 +1129,17 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       ref={textareaRef}
                       rows={4}
                       value={topic}
-                      onChange={(e) => setTopic(e.target.value)}
+                      onChange={(e) => {
+                        setTopic(e.target.value);
+                        setIsManualTopic(e.target.value.trim().length > 0);
+                      }}
                       onKeyDown={(e) => {
                         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                           e.preventDefault();
                           submitOutline();
                         }
                       }}
-                      placeholder={t.promptPlaceholder}
+                      placeholder={composerPlaceholder}
                       className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none placeholder:text-[#8a93a3]"
                       style={{ color: "var(--ink-primary)" }}
                     />
@@ -1847,10 +1908,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                   <AutoDesignPosterCard
                     selected={themeId === "auto"}
                     isEn={isEn}
-                    onSelect={() => {
-                      setThemeId("auto");
-                      setStageFollowTheme(true);
-                    }}
+                    onSelect={() => selectVisualStyle("auto")}
                   />
                   {filteredThemes.slice(0, 7).map((th) => (
                     <ThemePosterCard
@@ -1858,15 +1916,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       theme={th}
                       selected={themeId === th.id}
                       isEn={isEn}
-                      onSelect={() => {
-                        setThemeId(th.id);
-                        setStageFollowTheme(true);
-                        const matchingShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === th.id);
-                        if (matchingShowcase) {
-                          setStageShowcaseId(matchingShowcase.id);
-                          setStageSlideIdx(0);
-                        }
-                      }}
+                      onSelect={() => selectVisualStyle(th.id)}
                     />
                   ))}
                 </div>
@@ -2012,11 +2062,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                       <AutoDesignPosterCard
                         selected={themeId === "auto"}
                         isEn={isEn}
-                        onSelect={() => {
-                          setThemeId("auto");
-                          setStageFollowTheme(true);
-                          setNavView("create");
-                        }}
+                        onSelect={() => selectVisualStyle("auto", true)}
                       />
                     )}
                     {filteredThemes.map((th) => (
@@ -2025,16 +2071,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
                         theme={th}
                         selected={themeId === th.id}
                         isEn={isEn}
-                        onSelect={() => {
-                          setThemeId(th.id);
-                          setStageFollowTheme(true);
-                          const matchingShowcase = SHOWCASE_ITEMS.find((s) => s.themeId === th.id);
-                          if (matchingShowcase) {
-                            setStageShowcaseId(matchingShowcase.id);
-                            setStageSlideIdx(0);
-                          }
-                          setNavView("create");
-                        }}
+                        onSelect={() => selectVisualStyle(th.id, true)}
                       />
                     ))}
                   </div>

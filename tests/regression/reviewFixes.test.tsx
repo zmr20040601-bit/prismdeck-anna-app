@@ -335,21 +335,33 @@ describe("Final review regression suite (Critical 1-4 & Important 1-7)", () => {
     ).rejects.toThrow(/Mandatory reasoning model/);
   });
 
-  it("Clicking Use This Style after selecting a visual style (e.g. obsidian-tech) keeps that style instead of resetting to swiss-editorial", () => {
+  it("Selecting different styles and clicking Use This Style keeps the selected style and dynamically updates template prompts without overwriting manual text", () => {
     const host = createStandaloneHost();
     host.locale = "zh-CN";
     render(<App initialHost={host} />);
 
-    // Select 深邃科技暗黑 (obsidian-tech)
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+    // 1. Select 深邃科技暗黑 (obsidian-tech) -> placeholder updates immediately
     const darkCard = screen.getByRole("button", { name: /深邃科技暗黑/ });
     fireEvent.click(darkCard);
     expect(darkCard.getAttribute("data-selected")).toBe("true");
+    expect(textarea.placeholder).toContain("新能源 AI 调度平台");
 
-    // Click 套用同款风格 on the right preview stage
+    // 2. Click 套用同款风格 -> keeps 深邃科技暗黑 selected and fills its prompt seed
     fireEvent.click(screen.getByRole("button", { name: /套用同款风格/ }));
-
-    // 深邃科技暗黑 MUST remain selected (not jump back to 瑞士编辑部)
     expect(screen.getByRole("button", { name: /深邃科技暗黑/ }).getAttribute("data-selected")).toBe("true");
     expect(screen.getByRole("button", { name: /瑞士编辑部/ }).getAttribute("data-selected")).toBe("false");
+    expect(textarea.value).toContain("新能源 AI 调度平台");
+
+    // 3. Switch to 午夜鎏金 (midnight-finance) -> auto-filled prompt updates to the new template's prompt!
+    fireEvent.click(screen.getByRole("button", { name: /午夜鎏金/ }));
+    expect(screen.getByRole("button", { name: /午夜鎏金/ }).getAttribute("data-selected")).toBe("true");
+    expect(textarea.value).toContain("亚太企业 AI 预算与回报洞察报告");
+
+    // 4. User manually types custom topic -> switching style preserves manual text
+    fireEvent.change(textarea, { target: { value: "我司 2026 年度校园招聘方案" } });
+    fireEvent.click(screen.getByRole("button", { name: /瑞士编辑部/ }));
+    expect(textarea.value).toBe("我司 2026 年度校园招聘方案");
   });
 });
