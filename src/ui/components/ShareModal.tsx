@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Globe, RefreshCw, Trash2, X } from "lucide-react";
 import type { ShareRecord } from "../../domain/schema/deck";
 import type { CorsBlockedSlide } from "../../adapters/pptxExporter";
@@ -29,16 +29,51 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onClose,
 }) => {
   const isEn = locale === "en";
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "select">("idle");
+  const urlInputRef = useRef<HTMLInputElement | null>(null);
 
   const copyUrl = async () => {
     if (!share?.url) return;
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(share.url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(share.url);
+        ok = true;
+      }
     } catch {
-      // ignore clipboard restriction
+      // Fallback to DOM selection copy for sandboxed iframes
+    }
+    if (!ok) {
+      try {
+        const input = urlInputRef.current;
+        if (input) {
+          input.focus();
+          input.select();
+          input.setSelectionRange(0, share.url.length);
+          ok = document.execCommand("copy");
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = share.url;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopyState("copied");
+      window.setTimeout(() => setCopyState("idle"), 1800);
+    } else {
+      urlInputRef.current?.focus();
+      urlInputRef.current?.select();
+      setCopyState("select");
+      window.setTimeout(() => setCopyState("idle"), 3000);
     }
   };
 
@@ -92,19 +127,43 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <input
+                  ref={urlInputRef}
                   readOnly
                   value={share.url}
-                  className="flex-1 rounded-full border px-3.5 py-2 font-mono text-[11.5px] outline-none"
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 rounded-full border px-3.5 py-2 font-mono text-[11.5px] outline-none focus:border-[var(--signal)]"
                   style={{ background: "var(--surface-1)", borderColor: "var(--border-subtle)" }}
                 />
                 <button
                   type="button"
                   onClick={() => void copyUrl()}
                   className="cir-btn-ghost"
-                  style={{ height: 34, padding: "0 12px" }}
+                  style={{
+                    height: 34,
+                    padding: "0 12px",
+                    ...(copyState === "copied"
+                      ? { borderColor: "var(--ok)", color: "var(--ok)" }
+                      : {}),
+                  }}
                 >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copied ? (isEn ? "Copied" : "已复制") : isEn ? "Copy" : "复制"}</span>
+                  {copyState === "copied" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {copyState === "copied"
+                      ? isEn
+                        ? "Copied"
+                        : "已复制"
+                      : copyState === "select"
+                        ? isEn
+                          ? "Press ⌘C"
+                          : "请按 ⌘C"
+                        : isEn
+                          ? "Copy"
+                          : "复制"}
+                  </span>
                 </button>
                 <a
                   href={share.url}
