@@ -3,6 +3,7 @@ import {
   createId,
   isValidLayout,
   normalizeSlide,
+  type ArtDirection,
   type AspectRatio,
   type CitationItem,
   type Deck,
@@ -15,6 +16,7 @@ import {
   type SlideAnnotation,
   type SlideAST,
   type SlideTransition,
+  type ThemeConfig,
 } from "../schema/deck";
 import { BUILT_IN_THEMES } from "../theme/themes";
 import type { QaDefenseItem } from "../analysis/storyAnalysis";
@@ -26,12 +28,14 @@ export interface OutlinePromptInput {
   density: DensityMode;
   language: DeckLanguage;
   sources: CitationItem[];
+  freeformDesign?: boolean;
 }
 
 export interface DeckGenOptions {
   density: DensityMode;
   language: DeckLanguage;
   scenario: ScenarioType;
+  aspectRatio?: AspectRatio;
 }
 
 function formatSourcesBlock(sources: CitationItem[]): string {
@@ -93,6 +97,12 @@ export function buildOutlinePrompt(input: OutlinePromptInput): {
   systemPrompt: string;
   userPrompt: string;
 } {
+  const artRules = input.freeformDesign
+    ? [
+        '5. You are ALSO the Art Director: invent an ORIGINAL "artDirection" tailored specifically to this topic/domain (do NOT default to generic corporate blue). Vary mood across topics (e.g. warm editorial paper + vermilion, deep obsidian + amber/lime keynote, architectural sand + forest green, gallery monochrome + cobalt, terracotta poster, nocturnal neon). Ensure strong readable contrast (>= 4.5:1) between ink and bg.',
+      ]
+    : [];
+
   const systemPrompt = [
     "You are PrismDeck's senior presentation strategist.",
     "Return ONLY valid minified JSON with no markdown fences and no commentary.",
@@ -101,8 +111,13 @@ export function buildOutlinePrompt(input: OutlinePromptInput): {
     `2. Choose varied layouts from: ${ALL_LAYOUTS.join(", ")}. Slide 1 MUST be 'cover'. Never repeat the exact same layout more than twice consecutively.`,
     "3. Use 'chart' or 'metrics' whenever quantitative comparisons exist.",
     "4. When sources are provided, attach matching citationIds (e.g. ['S1','W2']) and never invent numbers that contradict sources.",
+    ...artRules,
     langDirective(input.language),
   ].join("\n");
+
+  const schemaLine = input.freeformDesign
+    ? 'Return JSON matching: {"title":"...","subtitle":"...","narrativeArc":"1-sentence story spine","artDirection":{"styleName":"2-4 word style name","visualBrief":"1 sentence on color mood, typography, geometric motif","bg":"#HEX","surface":"#HEX","border":"#HEX","ink":"#HEX","muted":"#HEX","accent":"#HEX","accentInk":"#HEX","chartPalette":["#HEX","#HEX","#HEX","#HEX","#HEX"],"fontPreset":"sans|serif|geometric|mono","isDark":false},"slides":[{"index":1,"layout":"cover","title":"...","summary":"...","includeChart":false,"citationIds":[]}]}'
+    : 'Return JSON matching: {"title":"...","subtitle":"...","narrativeArc":"1-sentence story spine","slides":[{"index":1,"layout":"cover","title":"...","summary":"...","includeChart":false,"citationIds":[]}]}';
 
   const userPrompt = [
     "[PRISMDECK_OUTLINE]",
@@ -112,10 +127,45 @@ export function buildOutlinePrompt(input: OutlinePromptInput): {
     "Reference Sources:",
     formatSourcesBlock(input.sources),
     "",
-    'Return JSON matching: {"title":"...","subtitle":"...","narrativeArc":"1-sentence story spine","slides":[{"index":1,"layout":"cover","title":"...","summary":"...","includeChart":false,"citationIds":[]}]}',
+    schemaLine,
   ].join("\n");
 
   return { systemPrompt, userPrompt };
+}
+
+function parseArtDirection(raw: unknown): ArtDirection | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const hex = (v: unknown) =>
+    typeof v === "string" && /^#?[0-9a-fA-F]{3,6}$/.test(v.trim())
+      ? v.trim().startsWith("#")
+        ? v.trim()
+        : `#${v.trim()}`
+      : "";
+  const bg = hex(r.bg);
+  const ink = hex(r.ink);
+  const accent = hex(r.accent);
+  if (!bg || !ink || !accent) return undefined;
+  const fontRaw = r.fontPreset;
+  const fontPreset: FontPreset =
+    fontRaw === "serif" || fontRaw === "geometric" || fontRaw === "mono" ? fontRaw : "sans";
+  const palette = Array.isArray(r.chartPalette)
+    ? r.chartPalette.map(hex).filter(Boolean).slice(0, 5)
+    : [];
+  return {
+    styleName: String(r.styleName ?? "AI Bespoke").trim().slice(0, 48) || "AI Bespoke",
+    visualBrief: String(r.visualBrief ?? "").trim().slice(0, 200),
+    bg,
+    surface: hex(r.surface) || bg,
+    border: hex(r.border) || "#D1D5DB",
+    ink,
+    muted: hex(r.muted) || ink,
+    accent,
+    accentInk: hex(r.accentInk) || "#FFFFFF",
+    chartPalette: palette.length >= 2 ? palette : [accent, ink],
+    fontPreset,
+    isDark: Boolean(r.isDark),
+  };
 }
 
 export function parseOutlineResponse(rawText: string): DeckOutline {
@@ -124,10 +174,12 @@ export function parseOutlineResponse(rawText: string): DeckOutline {
   if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
     throw new Error("Outline response contained no slides");
   }
+  const artDirection = parseArtDirection(parsed.artDirection);
   return {
     title: String(parsed.title ?? "Untitled Presentation").trim(),
     subtitle: String(parsed.subtitle ?? "").trim(),
     narrativeArc: String(parsed.narrativeArc ?? "").trim(),
+    artDirection,
     slides: parsed.slides.map((s, idx) => ({
       index: idx + 1,
       layout: isValidLayout(s.layout) ? s.layout : idx === 0 ? "cover" : "bullets",
@@ -184,25 +236,82 @@ export function buildDeckStreamPrompt(
   return { systemPrompt, userPrompt };
 }
 
+function buildFreeformCanvasGuide(theme: ThemeConfig, aspectRatio: AspectRatio = "16:9"): string {
+  const W = aspectRatio === "9:16" ? 7.5 : 13.333;
+  const H = aspectRatio === "9:16" ? 13.333 : 7.5;
+  return [
+    "Output NDJSON: EXACTLY ONE complete JSON object per line, one line per slide, NO wrapping array, NO markdown fences.",
+    `Canvas coordinate space: ${W} x ${H} inches (top-left origin 0,0).`,
+    'Every slide MUST set "layout": "freeform", "id", "title" (short headline for sidebar), optional "bgOverride": "#HEX", "speakerNotes", "citationIds", and "elements": SlideElement[].',
+    "SlideElement types (layer order = array order: put background/card/decorative shapes FIRST, foreground text & charts AFTER):",
+    '- Shape (for color blocks, cards, circles, or thin hairlines with h=0.025 / w=0.025): {"id":"e1","kind":"shape","shapeType":"rect"|"rounded"|"ellipse","x":0,"y":0,"w":4,"h":7.5,"fill":"#HEX"|"transparent","stroke":"#HEX","strokeWidthPt":1.5,"opacity":0.9,"radiusIn":0.16}',
+    '- Text: {"id":"e2","kind":"text","x":0.7,"y":1.2,"w":7.2,"h":1.6,"text":"...","fontSizePt":38,"bold":true,"align":"left"|"center"|"right","valign":"top"|"middle"|"bottom","color":"#HEX","fill":"#HEX","radiusIn":0.12,"lineHeight":1.15}',
+    '- Native Chart (for data slides): {"id":"e3","kind":"chart","x":0.7,"y":2.0,"w":7.2,"h":4.6,"chart":{"type":"bar"|"line"|"doughnut","title":"...","categories":["Q1","Q2"],"series":[{"name":"...","values":[12,24]}],"unit":"%"}}',
+    "Art Director Composition Rules (CRITICAL — ZERO generic template feel!):",
+    `1. Palette anchors: bg=${theme.bg}, surface=${theme.surface}, border=${theme.border}, ink=${theme.ink}, muted=${theme.muted}, accent=${theme.accent}, accentInk=${theme.accentInk}.`,
+    "2. Visual rhythm: vary composition dramatically from slide to slide! Never reuse the exact same grid twice in a row. Mix asymmetric full-bleed color-split poster covers, bold dark/accent bgOverride section dividers with huge translucent watermark numbers (opacity 0.12–0.18), editorial 2-col or bento card layouts, oversized KPI hero stat blocks (44–64pt), native chart + analytical callout layouts, horizontal visual timelines, and high-impact closing slides.",
+    "3. Use bgOverride purposefully on 1–3 standout slides (such as cover, section divider, or quote) to create high-fashion contrast rhythm.",
+    `4. Hard bounds & zero overlap: EVERY element must satisfy 0 <= x, x + w <= ${W}, 0 <= y, y + h <= ${H}. Keep readable text inside safe padding (x >= 0.55, x+w <= ${(W - 0.55).toFixed(2)}, y >= 0.45, y+h <= ${(H - 0.45).toFixed(2)}). NEVER overlap two text boxes. Size each text box height generously for its line count (at least lines * fontSizePt / 50 inches).`,
+    "5. Contrast & restraint: every text color MUST have crisp high contrast against whatever fill (bgOverride / theme.bg / underlying shape fill) sits directly behind it. Use 6–15 purposeful elements per slide with generous whitespace.",
+  ].join("\n");
+}
+
+export function buildFreeformDeckStreamPrompt(
+  outline: DeckOutline,
+  theme: ThemeConfig,
+  sources: CitationItem[],
+  opts: DeckGenOptions,
+): { systemPrompt: string; userPrompt: string } {
+  const artBrief = outline.artDirection
+    ? `Art Direction: "${outline.artDirection.styleName}" — ${outline.artDirection.visualBrief}`
+    : `Art Direction: "${theme.name}" (${theme.tagline ?? ""})`;
+  const systemPrompt = [
+    "You are PrismDeck's world-class Art Director & Freeform Slide Designer (Pentagram / Apple Keynote / Editorial Magazine caliber).",
+    "You design every slide freely from scratch on an unconstrained canvas — NO fixed template chrome.",
+    buildFreeformCanvasGuide(theme, opts.aspectRatio ?? "16:9"),
+    densityDirective(opts.density),
+    langDirective(opts.language),
+    "Cite provided source IDs strictly in citationIds; never fabricate numbers contradicting sources.",
+  ].join("\n");
+
+  const userPrompt = [
+    "[PRISMDECK_FREEFORM_DECK]",
+    `Deck Title: ${outline.title}`,
+    `Narrative Arc: ${outline.narrativeArc}`,
+    artBrief,
+    `Scenario: ${opts.scenario}`,
+    "Approved Outline (use layout field only as content intent hint; emit every slide with layout='freeform' and bespoke elements[]):",
+    JSON.stringify(outline.slides),
+    "Reference Sources:",
+    formatSourcesBlock(sources),
+    "Emit one JSON line per slide from index 1 to end.",
+  ].join("\n");
+
+  return { systemPrompt, userPrompt };
+}
+
 export function buildContinuePrompt(
   outline: DeckOutline,
   completedIndices: number[],
   sources: CitationItem[],
   opts?: DeckGenOptions,
+  freeformTheme?: ThemeConfig,
 ): { systemPrompt: string; userPrompt: string } {
   const doneSet = new Set(completedIndices);
   const remaining = outline.slides.filter((s) => !doneSet.has(s.index));
   return {
     systemPrompt: [
       "You are continuing a truncated PrismDeck NDJSON slide stream.",
-      SLIDE_SCHEMA_GUIDE,
+      freeformTheme
+        ? buildFreeformCanvasGuide(freeformTheme, opts?.aspectRatio ?? "16:9")
+        : SLIDE_SCHEMA_GUIDE,
       opts ? densityDirective(opts.density) : "",
       opts ? langDirective(opts.language) : "",
     ]
       .filter(Boolean)
       .join("\n"),
     userPrompt: [
-      "[PRISMDECK_CONTINUE_DECK]",
+      freeformTheme ? "[PRISMDECK_CONTINUE_FREEFORM_DECK]" : "[PRISMDECK_CONTINUE_DECK]",
       `Deck Title: ${outline.title}`,
       `Emit ONLY the remaining slides (indices: ${remaining.map((s) => s.index).join(", ")}):`,
       JSON.stringify(remaining),
@@ -390,6 +499,7 @@ export function parseBatchRevisionResponse(
         if (!normalized.image && orig.image) normalized.image = orig.image;
         if (!normalized.elements && orig.elements?.length) normalized.elements = orig.elements;
         if (!normalized.transition && orig.transition) normalized.transition = orig.transition;
+        if (!normalized.bgOverride && orig.bgOverride) normalized.bgOverride = orig.bgOverride;
       }
       return normalized;
     });
@@ -442,11 +552,11 @@ export function buildFreeformAgentPrompt(
     "You can combine any of these capabilities in one JSON object:",
     '1. "reply": concise 1-sentence confirmation in the user\'s language.',
     '2. "deckPatch" (optional): {"title"?:string, "themeId"?:string, "customBrandHex"?:"#RRGGBB", "fontPreset"?:"sans"|"serif"|"geometric"|"mono", "density"?:"big-bold"|"presenting"|"reading", "aspectRatio"?:"16:9"|"9:16", "allTransitions"?:"none"|"fade"|"slide"|"zoom"|"lift"}.',
-    '3. "updatedSlides" (optional): array of full updated SlideAST objects (preserve each slide\'s exact "id"; you may change layout, title, subtitle, bullets, metrics, table, chart, timeline steps, callout, takeaway, speakerNotes, transition, or add/edit free "elements" [{id,kind:"text"|"shape",x,y,w,h,text,fontSizePt,bold,fill,color,shapeType}]).',
-    "If the request includes [CIRCLED_REGION], surgically edit ONLY the circled fields/elements (or add a new element inside those inch coordinates if the circled area is blank) while preserving every uncircled field on the slide verbatim.",
+    '3. "updatedSlides" (optional): array of full updated SlideAST objects (preserve each slide\'s exact "id"; you may change layout — including "freeform" for unconstrained custom composition — bgOverride, title, subtitle, bullets, metrics, table, chart, timeline steps, callout, takeaway, speakerNotes, transition, or add/edit "elements" [{id,kind:"text"|"shape"|"chart",x,y,w,h,text,fontSizePt,bold,align,valign,lineHeight,fill,color,stroke,strokeWidthPt,opacity,radiusIn,shapeType,chart}]).',
+    "If the request includes [CIRCLED_REGION], surgically edit ONLY the circled fields/elements (or add a new element inside those inch coordinates if the circled area is blank) while preserving every uncircled field/element on the slide verbatim.",
     '4. "addedSlides" (optional): [{"afterIndex": number, "slide": SlideAST}] to insert brand-new slides.',
     '5. "deletedSlideIds" (optional): array of slide ids to remove (never delete all slides).',
-    `Valid layouts: ${ALL_LAYOUTS.join(", ")}.`,
+    `Valid layouts: freeform, ${ALL_LAYOUTS.join(", ")}.`,
     `Built-in themeIds: ${themeIds}.`,
     locale === "en" ? "Reply in concise English." : "reply 字段请用自然简洁的简体中文回复。",
   ].join("\n");
@@ -501,6 +611,9 @@ export function parseFreeformAgentResponse(
         if (!norm.image && orig.image) norm.image = orig.image;
         if (!norm.elements && orig.elements?.length) norm.elements = orig.elements;
         if (!norm.transition && orig.transition) norm.transition = orig.transition;
+        if (!norm.bgOverride && orig.bgOverride && norm.layout === orig.layout) {
+          norm.bgOverride = orig.bgOverride;
+        }
       }
       return norm;
     });

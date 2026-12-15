@@ -173,6 +173,7 @@ export const LAYOUT_LABELS: Record<UiLocale, Record<string, string>> = {
     chart: "数据图表",
     table: "对比表格",
     "image-split": "图文分栏",
+    freeform: "AI 自由构图",
   },
   en: {
     cover: "Cover",
@@ -184,5 +185,6 @@ export const LAYOUT_LABELS: Record<UiLocale, Record<string, string>> = {
     chart: "Data Chart",
     table: "Table",
     "image-split": "Image Split",
+    freeform: "AI Freeform",
   },
 };

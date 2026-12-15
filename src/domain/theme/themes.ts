@@ -1,4 +1,4 @@
-import type { ThemeConfig } from "../schema/deck";
+import type { ArtDirection, ThemeConfig } from "../schema/deck";
 
 export const BUILT_IN_THEMES: ThemeConfig[] = [
   {
@@ -464,5 +464,59 @@ export function buildBrandTheme(
     tagline: "Extracted from your brand asset",
     taglineZh: "自动提取自您的品牌 Logo / 母版",
     posterStyle: "split",
+  };
+}
+
+/** Converts AI's bespoke ArtDirection into a WCAG-safe ThemeConfig while preserving AI's artistic palette */
+export function buildThemeFromArtDirection(ad: ArtDirection): ThemeConfig {
+  const bg = normalizeHex(ad.bg || "#FAFAF8");
+  const isDark = ad.isDark ?? relativeLuminance(bg) < 0.28;
+  let ink = normalizeHex(ad.ink || (isDark ? "#F5F7FA" : "#111318"));
+  if (contrastRatio(ink, bg) < 4.5) {
+    ink = isDark ? "#F8FAFC" : "#0F172A";
+  }
+  const surface = ad.surface
+    ? normalizeHex(ad.surface)
+    : isDark
+      ? mixHex(bg, "#FFFFFF", 0.08)
+      : mixHex(bg, "#FFFFFF", 0.65);
+  const border = ad.border
+    ? normalizeHex(ad.border)
+    : isDark
+      ? mixHex(bg, "#FFFFFF", 0.18)
+      : mixHex(bg, "#000000", 0.14);
+  let muted = ad.muted
+    ? normalizeHex(ad.muted)
+    : mixHex(ink, bg, 0.35);
+  if (contrastRatio(muted, bg) < 3.6) {
+    muted = isDark ? "#CBD5E1" : "#475569";
+  }
+  const accent = normalizeHex(ad.accent || "#2E7DEF");
+  const accentInk =
+    contrastRatio("#FFFFFF", accent) >= contrastRatio("#0E1116", accent)
+      ? "#FFFFFF"
+      : "#0E1116";
+  const palette = Array.isArray(ad.chartPalette) && ad.chartPalette.length >= 2
+    ? ad.chartPalette.map(normalizeHex)
+    : [accent, mixHex(accent, ink, 0.35), "#2F7D6D", "#D97706", "#6366F1"];
+
+  return {
+    id: `ai-custom-${Date.now().toString(36)}`,
+    name: ad.styleName || "AI Original Design",
+    nameZh: ad.styleName || "AI 原创设计",
+    bg,
+    surface,
+    border,
+    ink,
+    muted,
+    accent,
+    accentInk,
+    chartPalette: palette,
+    isDark,
+    isCustom: true,
+    category: "brand",
+    recommendedFont: ad.fontPreset || "sans",
+    tagline: ad.visualBrief || "Bespoke AI art direction",
+    taglineZh: ad.visualBrief || "AI 原创定制视觉",
   };
 }

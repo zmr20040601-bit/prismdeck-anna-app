@@ -67,6 +67,7 @@ const ELEMENT_LABELS_ZH: Record<SlideElement["kind"], string> = {
   shape: "图形",
   image: "图片",
   video: "视频",
+  chart: "图表",
 };
 
 const ELEMENT_LABELS_EN: Record<SlideElement["kind"], string> = {
@@ -74,6 +75,7 @@ const ELEMENT_LABELS_EN: Record<SlideElement["kind"], string> = {
   shape: "Shape",
   image: "Image",
   video: "Video",
+  chart: "Chart",
 };
 
 function boxesOverlap(

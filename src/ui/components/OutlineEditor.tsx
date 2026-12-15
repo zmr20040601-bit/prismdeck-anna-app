@@ -26,6 +26,7 @@ const PLAIN_LAYOUT_NAMES: Record<UiLocale, Record<LayoutType, string>> = {
     timeline: "步骤流程",
     table: "对比表格",
     "image-split": "图文混排",
+    freeform: "自由构图",
   },
   en: {
     cover: "Cover",
@@ -37,6 +38,7 @@ const PLAIN_LAYOUT_NAMES: Record<UiLocale, Record<LayoutType, string>> = {
     timeline: "Steps",
     table: "Table",
     "image-split": "Image + Text",
+    freeform: "Freeform",
   },
 };
 
@@ -156,6 +158,16 @@ const LayoutMiniThumb: React.FC<{ layout: LayoutType; active?: boolean }> = ({
           <rect x="44" y="26.5" width="24" height="2.4" rx="1" fill={soft} />
           <rect x="44" y="31.5" width="20" height="2.4" rx="1" fill={soft} />
           <rect x="44" y="36.5" width="22" height="2.4" rx="1" fill={soft} />
+        </>
+      )}
+      {layout === "freeform" && (
+        <>
+          <rect x="0.5" y="0.5" width="28" height="49" rx="3" fill={accent} opacity="0.85" />
+          <circle cx="62" cy="18" r="10" fill={soft} />
+          <rect x="34" y="12" width="22" height="4.5" rx="1.5" fill={accent} />
+          <rect x="34" y="21" width="36" height="20" rx="3" fill={pale} stroke={soft} />
+          <rect x="39" y="27" width="24" height="3" rx="1.2" fill={soft} />
+          <rect x="39" y="33" width="18" height="2.5" rx="1" fill={soft} opacity="0.7" />
         </>
       )}
     </svg>
@@ -321,6 +333,39 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
                 >
                   {outline.narrativeArc || outline.subtitle}
                 </p>
+              )}
+              {outline.artDirection && (
+                <div
+                  className="mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border px-3 py-2 text-[11.5px]"
+                  style={{
+                    background: "var(--surface-0)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  <span className="flex items-center gap-1" aria-hidden="true">
+                    {[
+                      outline.artDirection.bg,
+                      outline.artDirection.surface,
+                      outline.artDirection.ink,
+                      outline.artDirection.accent,
+                    ].map((hex, i) => (
+                      <span
+                        key={i}
+                        className="h-3.5 w-3.5 rounded-full border"
+                        style={{ background: hex, borderColor: "rgba(0,0,0,0.14)" }}
+                      />
+                    ))}
+                  </span>
+                  <span className="font-semibold" style={{ color: "var(--ink-primary)" }}>
+                    {isEn ? "AI Art Direction:" : "AI 原创视觉定调："}
+                    {outline.artDirection.styleName}
+                  </span>
+                  {outline.artDirection.visualBrief && (
+                    <span className="truncate" style={{ color: "var(--ink-muted)" }}>
+                      · {outline.artDirection.visualBrief}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 

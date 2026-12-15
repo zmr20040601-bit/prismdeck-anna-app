@@ -271,10 +271,21 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 background: el.fill,
                 fontWeight: el.bold ? 700 : 400,
                 textAlign: el.align ?? "left",
-                lineHeight: 1.35,
-                padding: el.fill ? "0.35em 0.55em" : "0.1em 0.2em",
+                lineHeight: el.lineHeight ?? 1.32,
+                letterSpacing: el.letterSpacing ? `${el.letterSpacing}px` : undefined,
+                borderRadius: el.radiusIn ? `${((el.radiusIn / dims.w) * 100).toFixed(3)}cqw` : "6px",
+                opacity: el.opacity,
+                padding: el.fill ? "0.35em 0.55em" : "0.08em 0.14em",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent:
+                  el.valign === "middle"
+                    ? "center"
+                    : el.valign === "bottom"
+                      ? "flex-end"
+                      : "flex-start",
               }}
-              className="h-full w-full overflow-hidden rounded-md whitespace-pre-wrap"
+              className="h-full w-full overflow-hidden whitespace-pre-wrap"
             >
               {el.text || (interactive ? "双击输入文字" : "")}
             </div>
@@ -283,14 +294,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         {el.kind === "shape" && (
           <div
             style={{
-              background: el.fill ?? theme.accent,
-              border: el.stroke ? `1.5px solid ${el.stroke}` : undefined,
+              background: el.fill !== undefined ? el.fill : el.stroke ? "transparent" : theme.accent,
+              border: el.stroke ? `${el.strokeWidthPt ?? 1.5}px solid ${el.stroke}` : undefined,
               borderRadius:
                 el.shapeType === "ellipse"
                   ? "9999px"
-                  : el.shapeType === "rounded"
-                    ? "12px"
-                    : "3px",
+                  : el.radiusIn
+                    ? `${((el.radiusIn / dims.w) * 100).toFixed(3)}cqw`
+                    : el.shapeType === "rounded"
+                      ? "1.1cqw"
+                      : "0.25cqw",
+              opacity: el.opacity,
               color: el.color ?? theme.accentInk,
               fontSize: cqw,
               fontWeight: el.bold ? 700 : 500,
@@ -340,6 +354,27 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 Image
               </div>
             )}
+          </div>
+        )}
+
+        {el.kind === "chart" && el.chart && (
+          <div className="h-full w-full overflow-hidden rounded-[0.8cqw]">
+            <ChartSvg
+              box={{
+                id: el.id,
+                kind: "chart",
+                x: el.x,
+                y: el.y,
+                w: el.w,
+                h: el.h,
+                chart: el.chart,
+                palette: theme.chartPalette,
+                ink: el.color ?? theme.ink,
+                muted: theme.muted,
+                surface: el.fill ?? theme.surface,
+                border: el.stroke ?? theme.border,
+              }}
+            />
           </div>
         )}
 
@@ -695,7 +730,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         maxWidth: aspectRatio === "9:16" && interactive ? "410px" : undefined,
         margin: aspectRatio === "9:16" && interactive ? "0 auto" : undefined,
         containerType: "inline-size",
-        background: theme.bg,
+        background: slide.bgOverride || theme.bg,
         border: `1px solid ${theme.border}`,
         fontFamily: fontSpec.cssFamily,
       }}

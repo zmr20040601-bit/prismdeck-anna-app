@@ -10,6 +10,7 @@ import {
   buildContinuePrompt,
   buildDeckStreamPrompt,
   buildFreeformAgentPrompt,
+  buildFreeformDeckStreamPrompt,
   buildOutlinePrompt,
   buildQaCoachPrompt,
   createSlideStreamParser,
@@ -29,7 +30,11 @@ import {
   type SlideAST,
   type SlideImageRef,
 } from "../domain/schema/deck";
-import { buildBrandTheme, getThemeById } from "../domain/theme/themes";
+import {
+  buildBrandTheme,
+  buildThemeFromArtDirection,
+  getThemeById,
+} from "../domain/theme/themes";
 import { connectHost } from "../adapters/annaHostAdapter";
 import {
   saveAndDownloadPptx,
@@ -84,6 +89,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
   const [truncatedOutline, setTruncatedOutline] = useState<{
     outline: DeckOutline;
     sources: CitationItem[];
+    freeformDesign?: boolean;
   } | null>(null);
   const [pendingDiffs, setPendingDiffs] = useState<SlideDiff[] | null>(null);
   const [showImagePicker, setShowImagePicker] = useState(false);
@@ -264,6 +270,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
         density: req.density,
         language: req.language,
         sources,
+        freeformDesign: req.freeformDesign,
       });
       const res = await host.llmComplete({
         systemPrompt,
@@ -300,6 +307,13 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     const streamedSlides: SlideAST[] = [];
     let deckOpened = false;
 
+    const aiCustomTheme =
+      req.freeformDesign && outline.artDirection
+        ? buildThemeFromArtDirection(outline.artDirection)
+        : req.customTheme;
+    const effectiveThemeId = aiCustomTheme ? aiCustomTheme.id : req.themeId;
+    const resolvedTheme = getThemeById(effectiveThemeId, aiCustomTheme);
+
     const makeDeck = (slides: SlideAST[]): Deck => ({
       id: deckId,
       title: outline.title,
@@ -308,9 +322,9 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       language: req.language,
       density: req.density,
       aspectRatio: req.aspectRatio,
-      fontPreset: getThemeById(req.themeId, req.customTheme).recommendedFont ?? "sans",
-      themeId: req.themeId,
-      customTheme: req.customTheme,
+      fontPreset: resolvedTheme.recommendedFont ?? "sans",
+      themeId: effectiveThemeId,
+      customTheme: aiCustomTheme,
       slides,
       sources,
       annotations: [],
@@ -319,19 +333,29 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     });
 
     try {
-      const { systemPrompt, userPrompt } = buildDeckStreamPrompt(outline, sources, {
-        density: req.density,
-        language: req.language,
-        scenario: req.scenario,
-      });
+      const { systemPrompt, userPrompt } = req.freeformDesign
+        ? buildFreeformDeckStreamPrompt(outline, resolvedTheme, sources, {
+            density: req.density,
+            language: req.language,
+            scenario: req.scenario,
+            aspectRatio: req.aspectRatio,
+          })
+        : buildDeckStreamPrompt(outline, sources, {
+            density: req.density,
+            language: req.language,
+            scenario: req.scenario,
+            aspectRatio: req.aspectRatio,
+          });
 
-      const targetMaxTokens = Math.min(10000, Math.max(3500, outline.slides.length * 750));
+      const targetMaxTokens = req.freeformDesign
+        ? Math.min(14000, Math.max(5500, outline.slides.length * 1200))
+        : Math.min(10000, Math.max(3500, outline.slides.length * 750));
       const res = await host.llmStream(
         {
           systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
           maxTokens: targetMaxTokens,
-          temperature: 0.4,
+          temperature: req.freeformDesign ? 0.55 : 0.4,
         },
         (token) => {
           const fresh = parser.push(token);
@@ -371,7 +395,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
       setPendingOutline(null);
       store.openDeck(makeDeck(finalSlides));
       if (res.stopReason === "maxTokens" && finalSlides.length < outline.slides.length) {
-        setTruncatedOutline({ outline, sources });
+        setTruncatedOutline({ outline, sources, freeformDesign: req.freeformDesign });
       }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -389,6 +413,9 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     const parser = createSlideStreamParser();
     const existing = [...baseDeck.slides];
     try {
+      const freeformTheme = truncatedOutline.freeformDesign
+        ? getThemeById(baseDeck.themeId, baseDeck.customTheme)
+        : undefined;
       const { systemPrompt, userPrompt } = buildContinuePrompt(
         truncatedOutline.outline,
         completedIndices,
@@ -397,7 +424,9 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
           density: baseDeck.density,
           language: baseDeck.language,
           scenario: baseDeck.scenario,
+          aspectRatio: baseDeck.aspectRatio,
         },
+        freeformTheme,
       );
       const res = await host.llmStream(
         {

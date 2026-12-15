@@ -64,16 +64,16 @@ export const AutoDesignPosterCard: React.FC<AutoDesignPosterCardProps> = ({
           <Sparkles className="h-3 w-3 text-[#60A5FA]" />
         </span>
         <span className="text-[8.5px] font-semibold tracking-[0.14em] uppercase text-white/75">
-          AUTO CURATE
+          AI FREEFORM
         </span>
       </div>
 
       <div className="relative z-10">
         <div className="text-[15px] font-bold leading-tight tracking-tight text-white">
-          {isEn ? "AI Auto Design" : "AI 智能定调"}
+          {isEn ? "AI Freeform Design" : "AI 自由原创"}
         </div>
         <div className="mt-1 text-[9.5px] leading-snug text-white/65">
-          {isEn ? "Matches palette & font to topic" : "按主题自动搭配配色与字体"}
+          {isEn ? "Zero fixed template — bespoke palette & layout" : "不套固定模板，每页自由构图"}
         </div>
       </div>
 
@@ -95,7 +95,7 @@ export const AutoDesignPosterCard: React.FC<AutoDesignPosterCardProps> = ({
         </span>
       </div>
       <div className="mt-0.5 truncate text-[11px]" style={{ color: "var(--ink-muted)" }}>
-        {isEn ? "Zero guesswork — adapts to your brief" : "不用纠结选色，AI 按内容定制视觉"}
+        {isEn ? "Unconstrained AI art direction per slide" : "无模板束缚，从配色到版式由 AI 独立创作"}
       </div>
     </div>
   </button>

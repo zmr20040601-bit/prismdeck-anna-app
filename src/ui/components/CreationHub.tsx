@@ -62,6 +62,7 @@ export interface CreationRequest {
   aspectRatio: AspectRatio;
   language: DeckLanguage;
   themeId: string;
+  freeformDesign?: boolean;
   customTheme?: ThemeConfig;
   useWebSearch: boolean;
   uploadedSources: CitationItem[];
@@ -816,6 +817,7 @@ export const CreationHub: React.FC<CreationHubProps> = ({
       aspectRatio,
       language: effectiveLanguage,
       themeId: effectiveThemeId,
+      freeformDesign: themeId === "auto",
       customTheme,
       useWebSearch,
       uploadedSources,

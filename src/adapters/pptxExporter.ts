@@ -57,7 +57,7 @@ export async function exportDeckToPptxBytes(
   for (let idx = 0; idx < deck.slides.length; idx++) {
     const slideAst = deck.slides[idx];
     const pptSlide = pptx.addSlide();
-    pptSlide.background = { color: hexNoHash(theme.bg) };
+    pptSlide.background = { color: hexNoHash(slideAst.bgOverride || theme.bg) };
 
     const { boxes } = computeSlideLayout(
       slideAst,
@@ -256,8 +256,12 @@ export async function exportDeckToPptxBytes(
       }
     }
 
-    // Export user-inserted free elements (text boxes, shapes, floating images, video placeholders) 1:1
+    // Export freeform AI & user-inserted elements (text, shapes, floating images, native charts, videos) 1:1
     for (const el of slideAst.elements ?? []) {
+      const elTransparency =
+        typeof el.opacity === "number"
+          ? Math.max(0, Math.min(95, Math.round((1 - el.opacity) * 100)))
+          : undefined;
       if (el.kind === "text") {
         pptSlide.addText(el.text ?? "", {
           x: el.x,
@@ -269,26 +273,40 @@ export async function exportDeckToPptxBytes(
           color: hexNoHash(el.color ?? theme.ink),
           fontFace: deckFontFace,
           align: el.align ?? "left",
-          valign: "top",
-          fill: el.fill ? { color: hexNoHash(el.fill) } : undefined,
-          margin: 4,
+          valign: el.valign ?? "top",
+          lineSpacingMultiple: el.lineHeight ?? 1.32,
+          charSpacing: el.letterSpacing,
+          fill: el.fill
+            ? { color: hexNoHash(el.fill), ...(elTransparency ? { transparency: elTransparency } : {}) }
+            : undefined,
+          margin: el.fill ? 5 : 2,
           wrap: true,
         });
       } else if (el.kind === "shape") {
         const shapeName =
           el.shapeType === "ellipse"
             ? pptx.ShapeType.ellipse
-            : el.shapeType === "rounded"
+            : el.shapeType === "rounded" || Boolean(el.radiusIn)
               ? pptx.ShapeType.roundRect
               : pptx.ShapeType.rect;
+        const fillHex = el.fill !== undefined ? el.fill : el.stroke ? undefined : theme.accent;
         pptSlide.addShape(shapeName, {
           x: el.x,
           y: el.y,
           w: el.w,
-          h: el.h,
-          fill: { color: hexNoHash(el.fill ?? theme.accent) },
-          line: el.stroke ? { color: hexNoHash(el.stroke), pt: 1 } : undefined,
-          rectRadius: el.shapeType === "rounded" ? 0.14 : undefined,
+          h: Math.max(0.015, el.h),
+          fill: fillHex
+            ? { color: hexNoHash(fillHex), ...(elTransparency ? { transparency: elTransparency } : {}) }
+            : undefined,
+          line: el.stroke
+            ? {
+                color: hexNoHash(el.stroke),
+                pt: el.strokeWidthPt ?? 1.2,
+                ...(elTransparency ? { transparency: elTransparency } : {}),
+              }
+            : { type: "none" },
+          rectRadius:
+            shapeName === pptx.ShapeType.roundRect ? (el.radiusIn ?? 0.14) : undefined,
         });
         if (el.text?.trim()) {
           pptSlide.addText(el.text, {
@@ -301,10 +319,52 @@ export async function exportDeckToPptxBytes(
             color: hexNoHash(el.color ?? theme.accentInk),
             fontFace: deckFontFace,
             align: el.align ?? "center",
-            valign: "middle",
+            valign: el.valign ?? "middle",
             wrap: true,
           });
         }
+      } else if (el.kind === "chart" && el.chart) {
+        const chartType =
+          el.chart.type === "line"
+            ? pptx.ChartType.line
+            : el.chart.type === "doughnut"
+              ? pptx.ChartType.doughnut
+              : pptx.ChartType.bar;
+        const dataSeries =
+          el.chart.type === "doughnut"
+            ? [
+                {
+                  name: el.chart.series[0]?.name ?? "Share",
+                  labels: el.chart.categories,
+                  values: el.chart.series[0]?.values ?? [],
+                },
+              ]
+            : el.chart.series.map((ser) => ({
+                name: ser.name,
+                labels: el.chart!.categories,
+                values: ser.values,
+              }));
+        pptSlide.addChart(chartType, dataSeries, {
+          x: el.x,
+          y: el.y,
+          w: el.w,
+          h: el.h,
+          showTitle: Boolean(el.chart.title),
+          title: el.chart.title,
+          titleColor: hexNoHash(el.color ?? theme.ink),
+          titleFontSize: 13,
+          showLegend: true,
+          legendPos: "t",
+          legendColor: hexNoHash(theme.muted),
+          chartColors: theme.chartPalette.map(hexNoHash),
+          catAxisLabelColor: hexNoHash(theme.muted),
+          valAxisLabelColor: hexNoHash(theme.muted),
+          valGridLine: { color: hexNoHash(theme.border), style: "dash" },
+          plotArea: { fill: { color: hexNoHash(el.fill ?? theme.surface) } },
+          showValue: el.chart.type !== "line",
+          dataLabelColor: hexNoHash(el.color ?? theme.ink),
+          dataLabelFontSize: 9,
+        });
       } else if (el.kind === "image" && el.image) {
         try {
           const resolved = await imageResolver(el.image, idx);

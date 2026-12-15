@@ -7,7 +7,8 @@ export type LayoutType =
   | "timeline"
   | "chart"
   | "table"
-  | "image-split";
+  | "image-split"
+  | "freeform";
 
 export const ALL_LAYOUTS: readonly LayoutType[] = [
   "cover",
@@ -29,7 +30,7 @@ export type SlideTransition = "none" | "fade" | "slide" | "zoom" | "lift";
 
 export interface SlideElement {
   id: string;
-  kind: "text" | "shape" | "image" | "video";
+  kind: "text" | "shape" | "image" | "video" | "chart";
   /** Coordinates in slide inches (13.333x7.5 for 16:9, 7.5x13.333 for 9:16) */
   x: number;
   y: number;
@@ -41,11 +42,33 @@ export interface SlideElement {
   color?: string;
   fill?: string;
   stroke?: string;
+  strokeWidthPt?: number;
   shapeType?: "rect" | "rounded" | "ellipse";
+  radiusIn?: number;
+  opacity?: number;
   align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  lineHeight?: number;
+  letterSpacing?: number;
   image?: SlideImageRef;
+  chart?: ChartSpec;
   videoUrl?: string;
   videoLabel?: string;
+}
+
+export interface ArtDirection {
+  styleName: string;
+  visualBrief: string;
+  bg: string;
+  surface: string;
+  border: string;
+  ink: string;
+  muted: string;
+  accent: string;
+  accentInk: string;
+  chartPalette: string[];
+  fontPreset: FontPreset;
+  isDark?: boolean;
 }
 
 export type FontPreset = "sans" | "serif" | "geometric" | "mono";
@@ -164,6 +187,7 @@ export interface SlideAST {
   table?: TableSpec;
   image?: SlideImageRef;
   elements?: SlideElement[];
+  bgOverride?: string;
   transition?: SlideTransition;
   takeaway?: string;
   speakerNotes: string;
@@ -263,6 +287,7 @@ export interface DeckOutline {
   title: string;
   subtitle: string;
   narrativeArc: string;
+  artDirection?: ArtDirection;
   slides: OutlineSlide[];
 }
 
@@ -281,7 +306,7 @@ export function createId(prefix = "id"): string {
 }
 
 export function isValidLayout(v: unknown): v is LayoutType {
-  return typeof v === "string" && (ALL_LAYOUTS as readonly string[]).includes(v);
+  return v === "freeform" || (typeof v === "string" && (ALL_LAYOUTS as readonly string[]).includes(v));
 }
 
 export function createEmptySlide(layout: LayoutType, id = createId("slide")): SlideAST {
@@ -365,6 +390,8 @@ export function createEmptySlide(layout: LayoutType, id = createId("slide")): Sl
         ...base,
         bullets: ["视觉焦点配图强化记忆点", "右侧保留 3 条精炼论据支撑讲解", "支持本地传图、网页搜图或按需 AI 生图"],
       };
+    case "freeform":
+      return { ...base, elements: [] };
   }
 }
 
@@ -459,7 +486,52 @@ export function normalizeSlide(raw: Partial<SlideAST>, fallbackIndex = 0): Slide
             attribution: raw.image.attribution ? String(raw.image.attribution) : undefined,
           }
         : undefined,
-    elements: Array.isArray(raw.elements) ? raw.elements : undefined,
+    elements: Array.isArray(raw.elements)
+      ? raw.elements
+          .filter((el) => el && typeof el === "object")
+          .map((el, i) => {
+            const kind: SlideElement["kind"] =
+              el.kind === "shape" ||
+              el.kind === "image" ||
+              el.kind === "video" ||
+              el.kind === "chart"
+                ? el.kind
+                : "text";
+            const x = Number.isFinite(Number(el.x)) ? Number(el.x) : 0.8;
+            const y = Number.isFinite(Number(el.y)) ? Number(el.y) : 0.8;
+            const minSpan = kind === "shape" ? 0.02 : 0.3;
+            const w = Number.isFinite(Number(el.w)) ? Math.max(minSpan, Number(el.w)) : 3;
+            const h = Number.isFinite(Number(el.h)) ? Math.max(minSpan, Number(el.h)) : 1;
+            const rawShape = String(el.shapeType ?? "");
+            const shapeType: SlideElement["shapeType"] =
+              rawShape === "ellipse"
+                ? "ellipse"
+                : rawShape === "rounded" || rawShape === "roundRect"
+                  ? "rounded"
+                  : rawShape === "rect" || rawShape === "line"
+                    ? "rect"
+                    : el.shapeType;
+            const opacity =
+              typeof el.opacity === "number" && Number.isFinite(el.opacity)
+                ? Math.max(0.04, Math.min(1, el.opacity))
+                : undefined;
+            return {
+              ...el,
+              id: typeof el.id === "string" && el.id.trim() ? el.id.trim() : `el-${fallbackIndex + 1}-${i + 1}`,
+              kind,
+              x,
+              y,
+              w,
+              h,
+              ...(shapeType ? { shapeType } : {}),
+              ...(opacity !== undefined ? { opacity } : {}),
+            };
+          })
+      : undefined,
+    bgOverride:
+      typeof raw.bgOverride === "string" && /^#[0-9a-fA-F]{3,6}$/.test(raw.bgOverride.trim())
+        ? raw.bgOverride.trim()
+        : undefined,
     transition:
       raw.transition === "fade" ||
       raw.transition === "slide" ||
@@ -534,6 +606,7 @@ export function estimateSpeakingSeconds(slides: SlideAST[]): {
         ...(slide.bullets ?? []),
         ...(slide.leftPoints ?? []),
         ...(slide.rightPoints ?? []),
+        ...(slide.elements?.filter((e) => e.kind === "text" && e.text).map((e) => e.text!) ?? []),
         slide.takeaway ?? "",
       ].join(" ");
     return Math.max(20, countSpeechUnits(sourceText));

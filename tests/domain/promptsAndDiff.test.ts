@@ -5,6 +5,7 @@ import {
   buildContinuePrompt,
   buildDeckStreamPrompt,
   buildFreeformAgentPrompt,
+  buildFreeformDeckStreamPrompt,
   buildOutlinePrompt,
   createSlideStreamParser,
   parseBatchRevisionResponse,
@@ -16,7 +17,11 @@ import {
   formatLassoInstruction,
   hitTestLassoSelection,
 } from "../../src/domain/layout/lassoHitTest";
-import { BUILT_IN_THEMES } from "../../src/domain/theme/themes";
+import {
+  BUILT_IN_THEMES,
+  buildThemeFromArtDirection,
+  contrastRatio,
+} from "../../src/domain/theme/themes";
 import {
   applyAcceptedDiffs,
   computeSlideDiffs,
@@ -242,5 +247,80 @@ describe("AI prompts, resilient NDJSON stream parser & batch diff engine", () =>
     expect(formatted).toContain("[CIRCLED_REGION]");
     expect(formatted).toContain('element id="el-badge-1"');
     expect(formatted).toContain("把文字改成 Q4 目标");
+  });
+
+  it("supports AI Freeform Art Direction outline, WCAG contrast guard, and freeform canvas streaming", () => {
+    const outlinePrompt = buildOutlinePrompt({
+      topic: "新能源电池固态路线",
+      slideCount: 6,
+      scenario: "executive",
+      density: "presenting",
+      language: "zh-CN",
+      sources: [],
+      freeformDesign: true,
+    });
+    expect(outlinePrompt.systemPrompt).toContain("Art Director");
+    expect(outlinePrompt.userPrompt).toContain("artDirection");
+
+    // Deliberately give low-contrast ink on dark bg to verify WCAG guard repairs it
+    const parsed = parseOutlineResponse(
+      JSON.stringify({
+        title: "固态电池商业化拐点",
+        subtitle: "能量密度与成本曲线分析",
+        narrativeArc: "从材料突破到量产时间表。",
+        artDirection: {
+          styleName: "Dark Graphite Lime",
+          visualBrief: "Deep graphite poster with electric lime accents",
+          bg: "#121417",
+          surface: "#1C2026",
+          border: "#2D333D",
+          ink: "#22262C", // deliberately unreadable on #121417!
+          muted: "#94A3B8",
+          accent: "#A3E635",
+          accentInk: "#FFFFFF", // low contrast on bright lime — should flip to dark
+          chartPalette: ["#A3E635", "#38BDF8"],
+          fontPreset: "geometric",
+          isDark: true,
+        },
+        slides: [
+          { index: 1, layout: "cover", title: "固态电池商业化拐点", summary: "封面", includeChart: false, citationIds: [] },
+        ],
+      }),
+    );
+
+    expect(parsed.artDirection?.styleName).toBe("Dark Graphite Lime");
+    const theme = buildThemeFromArtDirection(parsed.artDirection!);
+    expect(contrastRatio(theme.ink, theme.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(theme.accentInk, theme.accent)).toBeGreaterThanOrEqual(4.5);
+
+    const ffPrompt = buildFreeformDeckStreamPrompt(parsed, theme, [], {
+      density: "presenting",
+      language: "zh-CN",
+      scenario: "executive",
+      aspectRatio: "16:9",
+    });
+    expect(ffPrompt.userPrompt).toContain("[PRISMDECK_FREEFORM_DECK]");
+    expect(ffPrompt.systemPrompt).toContain('"layout": "freeform"');
+
+    const stream = createSlideStreamParser();
+    stream.push(
+      JSON.stringify({
+        id: "ff-s1",
+        layout: "freeform",
+        title: "固态电池封面",
+        bgOverride: "#121417",
+        elements: [
+          { id: "e1", kind: "shape", shapeType: "roundRect", x: 0, y: 0, w: 0.03, h: 7.5, fill: "#A3E635", opacity: 0.8 },
+          { id: "e2", kind: "text", x: 1, y: 2, w: 8, h: 1.5, text: "固态电池商业化拐点", fontSizePt: 44, bold: true, color: "#F8FAFC" },
+        ],
+      }) + "\n",
+    );
+    const { slides } = stream.finish();
+    expect(slides).toHaveLength(1);
+    expect(slides[0].layout).toBe("freeform");
+    expect(slides[0].bgOverride).toBe("#121417");
+    expect(slides[0].elements?.[0].shapeType).toBe("rounded");
+    expect(slides[0].elements?.[0].w).toBe(0.03);
+    expect(computeSlideLayout(slides[0], theme, "presenting", 1, "16:9").boxes).toEqual([]);
   });
 });

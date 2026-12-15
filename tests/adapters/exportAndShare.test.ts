@@ -156,4 +156,70 @@ describe("1:1 native-chart PPTX exporter & connect-src-none share HTML publisher
     expect(html).toContain("产品演示视频");
     expect(html).toContain('data-transition="none"');
   });
+
+  it("exports freeform AI-composed slides (bgOverride, translucent shapes, text, and native chart element) to .pptx and share HTML", async () => {
+    const deck = createDemoDeck("zh-CN");
+    deck.slides = [
+      {
+        id: "ff-1",
+        layout: "freeform",
+        title: "AI 自由原创封面与图表",
+        bgOverride: "#141311",
+        speakerNotes: "自由构图页演讲备注",
+        citationIds: [],
+        elements: [
+          {
+            id: "bg-block",
+            kind: "shape",
+            shapeType: "rect",
+            x: 8.6,
+            y: 0,
+            w: 4.733,
+            h: 7.5,
+            fill: "#C94A27",
+            opacity: 0.9,
+          },
+          {
+            id: "headline",
+            kind: "text",
+            x: 0.8,
+            y: 0.8,
+            w: 7.2,
+            h: 1.2,
+            text: "零模板束缚的自由构图",
+            fontSizePt: 34,
+            bold: true,
+            color: "#F7F3EC",
+          },
+          {
+            id: "native-chart",
+            kind: "chart",
+            x: 0.8,
+            y: 2.3,
+            w: 7.2,
+            h: 4.4,
+            chart: {
+              type: "bar",
+              title: "季度营收增速",
+              categories: ["Q1", "Q2", "Q3"],
+              series: [{ name: "营收", values: [24, 41, 68] }],
+            },
+          },
+        ],
+      },
+    ];
+
+    const pptxRes = await exportDeckToPptxBytes(deck, theme, async () => null);
+    const zip = await JSZip.loadAsync(pptxRes.bytes);
+    const slide1Xml = await zip.file("ppt/slides/slide1.xml")?.async("string");
+    expect(slide1Xml).toContain("零模板束缚的自由构图");
+    expect(slide1Xml).toContain("141311");
+    const chartFiles = Object.keys(zip.files).filter((k) => /^ppt\/charts\/chart\d+\.xml$/.test(k));
+    expect(chartFiles.length).toBeGreaterThanOrEqual(1);
+
+    const html = buildShareHtml(deck, theme, {});
+    expect(html).toContain("background:#141311");
+    expect(html).toContain("零模板束缚的自由构图");
+    expect(html).toContain("<svg");
+  });
 });

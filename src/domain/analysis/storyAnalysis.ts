@@ -40,8 +40,8 @@ const VISUAL_LAYOUTS = new Set<LayoutType>(["cover", "section", "timeline", "ima
 
 function classifySlide(slide: SlideAST, index: number): SlideRhythmPoint["kind"] {
   if (index === 0 || slide.layout === "cover" || slide.layout === "section") return "opening";
-  if (DATA_LAYOUTS.has(slide.layout)) return "data";
-  if (VISUAL_LAYOUTS.has(slide.layout)) return "visual";
+  if (DATA_LAYOUTS.has(slide.layout) || slide.elements?.some((el) => el.kind === "chart")) return "data";
+  if (VISUAL_LAYOUTS.has(slide.layout) || slide.layout === "freeform") return "visual";
   return "text";
 }
 

@@ -977,6 +977,11 @@ export function computeSlideLayout(
   slideNumber?: number,
   aspectRatio: AspectRatio = "16:9",
 ): { boxes: LayoutBox[]; overflowWarnings: string[] } {
+  if (slide.layout === "freeform") {
+    // AI-designed freeform canvas: zero forced template chrome; all visual composition lives in slide.elements & slide.bgOverride
+    return { boxes: [], overflowWarnings: [] };
+  }
+
   if (aspectRatio === "9:16") {
     return computePortraitLayout(slide, theme, density, slideNumber);
   }
@@ -2410,15 +2415,15 @@ export function computeSlideLayout(
       boxes.push({
         id: `timeline-phase-${idx}`,
         kind: "text",
-        x: sx + 0.56,
-        y: 2.72,
-        w: stepW - 0.62,
-        h: 0.38,
+        x: sx + 0.08,
+        y: 2.32,
+        w: stepW - 0.16,
+        h: 0.34,
         text: step.phase,
         fontSizePt: 12,
         fontWeight: "bold",
         color: theme.accent,
-        valign: "middle",
+        valign: "bottom",
         editTarget: { field: "stepPhase", index: idx },
       });
       pushStyledCard(boxes, theme, {

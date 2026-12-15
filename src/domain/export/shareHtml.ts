@@ -216,14 +216,27 @@ function renderFreeElementHtml(
   const pct = (n: number, base: number) => `${((n / base) * 100).toFixed(4)}%`;
   const pos = `position:absolute;left:${pct(el.x, slideW)};top:${pct(el.y, slideH)};width:${pct(el.w, slideW)};height:${pct(el.h, slideH)};box-sizing:border-box;`;
   const cqw = (((el.fontSizePt ?? 16) / 72 / slideW) * 100).toFixed(3);
+  const op = typeof el.opacity === "number" ? `opacity:${el.opacity};` : "";
   if (el.kind === "text") {
-    const bg = el.fill ? `background:${el.fill};padding:0.4em 0.6em;border-radius:8px;` : "";
-    return `<div style="${pos}${bg}color:${el.color ?? theme.ink};font-size:${cqw}cqw;font-weight:${el.bold ? 700 : 400};text-align:${el.align ?? "left"};line-height:1.35;white-space:pre-wrap;overflow:hidden;">${escapeHtml(el.text ?? "")}</div>`;
+    const bg = el.fill ? `background:${el.fill};padding:0.4em 0.6em;border-radius:${el.radiusIn ? `${((el.radiusIn / slideW) * 100).toFixed(3)}cqw` : "8px"};` : "";
+    const jc = el.valign === "middle" ? "center" : el.valign === "bottom" ? "flex-end" : "flex-start";
+    return `<div style="${pos}${bg}${op}color:${el.color ?? theme.ink};font-size:${cqw}cqw;font-weight:${el.bold ? 700 : 400};text-align:${el.align ?? "left"};line-height:${el.lineHeight ?? 1.32};display:flex;flex-direction:column;justify-content:${jc};white-space:pre-wrap;overflow:hidden;">${escapeHtml(el.text ?? "")}</div>`;
   }
   if (el.kind === "shape") {
-    const rad = el.shapeType === "ellipse" ? "9999px" : el.shapeType === "rounded" ? "12px" : "2px";
-    const border = el.stroke ? `border:1px solid ${el.stroke};` : "";
-    return `<div style="${pos}background:${el.fill ?? theme.accent};${border}border-radius:${rad};color:${el.color ?? theme.accentInk};font-size:${cqw}cqw;font-weight:${el.bold ? 700 : 500};display:flex;align-items:center;justify-content:center;text-align:center;padding:0.4em;">${escapeHtml(el.text ?? "")}</div>`;
+    const rad =
+      el.shapeType === "ellipse"
+        ? "9999px"
+        : el.radiusIn
+          ? `${((el.radiusIn / slideW) * 100).toFixed(3)}cqw`
+          : el.shapeType === "rounded"
+            ? "1.1cqw"
+            : "0.2cqw";
+    const bg = el.fill !== undefined ? `background:${el.fill};` : el.stroke ? "" : `background:${theme.accent};`;
+    const border = el.stroke ? `border:${el.strokeWidthPt ?? 1.2}px solid ${el.stroke};` : "";
+    return `<div style="${pos}${bg}${border}${op}border-radius:${rad};color:${el.color ?? theme.accentInk};font-size:${cqw}cqw;font-weight:${el.bold ? 700 : 500};display:flex;align-items:center;justify-content:center;text-align:center;padding:0.4em;">${escapeHtml(el.text ?? "")}</div>`;
+  }
+  if (el.kind === "chart" && el.chart) {
+    return `<div style="${pos}">${renderChartSvgHtml({ id: el.id, kind: "chart", x: el.x, y: el.y, w: el.w, h: el.h, chart: el.chart, palette: theme.chartPalette, ink: el.color ?? theme.ink, muted: theme.muted, surface: el.fill ?? theme.surface, border: el.stroke ?? theme.border })}</div>`;
   }
   if (el.kind === "image" && el.image?.url) {
     return `<div style="${pos}border-radius:10px;overflow:hidden;"><img src="${escapeHtml(el.image.url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;"/></div>`;
@@ -263,7 +276,7 @@ export function buildShareHtml(
         .filter(Boolean)
         .join("\n");
 
-      return `<section class="pd-slide" data-index="${idx}" data-transition="${slide.transition ?? "none"}" data-notes="${escapeHtml(notesBlock)}"><div class="pd-frame" style="background:${theme.bg};font-family:${escapeHtml(getFontSpec(deck.fontPreset).cssFamily)};">${inner}</div></section>`;
+      return `<section class="pd-slide" data-index="${idx}" data-transition="${slide.transition ?? "none"}" data-notes="${escapeHtml(notesBlock)}"><div class="pd-frame" style="background:${slide.bgOverride || theme.bg};font-family:${escapeHtml(getFontSpec(deck.fontPreset).cssFamily)};">${inner}</div></section>`;
     })
     .join("\n");
 
