@@ -118,9 +118,9 @@ describe("Final review regression suite (Critical 1-4 & Important 1-7)", () => {
     );
     expect(imageGenerate).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: "openai/gpt-image-2",
+        modelPreferences: { hints: [{ name: "openai/gpt-image-2" }] },
         size: "1024x768",
-        params: expect.objectContaining({ quality: "low" }),
+        quality: "low",
       }),
     );
     expect(res.image.apsPath).toMatch(/^assets\/d1\/s1-[a-z0-9]+\.png$/);

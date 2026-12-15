@@ -679,7 +679,7 @@ export const App: React.FC<AppProps> = ({ initialHost }) => {
     setIsExporting(true);
     setErrorMessage(null);
     try {
-      await exportDeckToPngZip(host, store.deck, theme);
+      await exportDeckToPngZip(host, store.deck, theme, buildImageByteResolver());
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {

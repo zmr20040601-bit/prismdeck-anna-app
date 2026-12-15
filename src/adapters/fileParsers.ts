@@ -206,8 +206,135 @@ async function parsePptx(bytes: Uint8Array, fileName: string, startIndex: number
   }
 }
 
-// shortcut: lightweight CSP-safe PDF literal-string extraction without external PDF.js web worker; upgrade to bundled main-thread pdfjs if compressed/CJK PDF streams become primary.
-function parseLightweightPdf(bytes: Uint8Array, fileName: string, startIndex: number): ParseResult {
+async function parseXlsx(bytes: Uint8Array, fileName: string, startIndex: number): Promise<ParseResult> {
+  try {
+    const zip = await JSZip.loadAsync(bytes);
+    const sharedXml = await zip.file("xl/sharedStrings.xml")?.async("string");
+    const sharedStrings: string[] = [];
+    if (sharedXml) {
+      const siMatches = sharedXml.match(/<si\b[\s\S]*?<\/si>/g) ?? [];
+      for (const si of siMatches) {
+        sharedStrings.push(stripTagsAndJoin(si, /<t\b[^>]*>[\s\S]*?<\/t>/g));
+      }
+    }
+
+    const sheetFiles = Object.keys(zip.files)
+      .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
+      .sort((a, b) => {
+        const na = Number(a.match(/sheet(\d+)\.xml/)?.[1] ?? 0);
+        const nb = Number(b.match(/sheet(\d+)\.xml/)?.[1] ?? 0);
+        return na - nb;
+      })
+      .slice(0, 3);
+
+    const allLines: string[] = [];
+    for (const sheetPath of sheetFiles) {
+      const sheetXml = await zip.file(sheetPath)?.async("string");
+      if (!sheetXml) continue;
+      const rows = sheetXml.match(/<row\b[\s\S]*?<\/row>/g) ?? [];
+      for (const rowXml of rows.slice(0, 60)) {
+        const cells = rowXml.match(/<c\b[\s\S]*?<\/c>/g) ?? [];
+        const vals: string[] = [];
+        for (const cell of cells) {
+          const isShared = /\bt="s"/.test(cell);
+          const isInline = /\bt="inlineStr"/.test(cell);
+          if (isInline) {
+            vals.push(stripTagsAndJoin(cell, /<t\b[^>]*>[\s\S]*?<\/t>/g));
+          } else {
+            const vMatch = cell.match(/<v>([\s\S]*?)<\/v>/);
+            if (!vMatch) continue;
+            const rawVal = decodeXmlEntities(vMatch[1].trim());
+            vals.push(isShared ? sharedStrings[Number(rawVal)] ?? rawVal : rawVal);
+          }
+        }
+        const cleaned = vals.filter((v) => v !== "").join(", ");
+        if (cleaned) allLines.push(cleaned);
+      }
+    }
+
+    if (allLines.length === 0) {
+      return {
+        fileName,
+        format: "csv",
+        citations: [],
+        warning: "No readable cell values found inside .xlsx workbook.",
+        truncated: false,
+      };
+    }
+    return parseCsvText(allLines.join("\n"), fileName, startIndex);
+  } catch {
+    return {
+      fileName,
+      format: "csv",
+      citations: [],
+      warning: "Failed to read .xlsx archive. Please verify the file is not corrupted or password-protected.",
+      truncated: false,
+    };
+  }
+}
+
+function extractPdfTextOperators(source: string): string[] {
+  const parts: string[] = [];
+  const decodeLit = (raw: string) =>
+    raw
+      .replace(/\\n/g, " ")
+      .replace(/\\r/g, " ")
+      .replace(/\\t/g, " ")
+      .replace(/\\([()\\])/g, "$1")
+      .trim();
+
+  const textBlocks = source.match(/BT[\s\S]{1,12000}?ET/g) ?? [];
+  for (const block of textBlocks) {
+    // Handle both single literal (abc) Tj and kerning array [(a) -20 (bc)] TJ
+    const literals = block.match(/\(([^()\\]*(?:\\.[^()\\]*)*)\)/g) ?? [];
+    const blockWords: string[] = [];
+    for (const lit of literals) {
+      const cleaned = decodeLit(lit.slice(1, -1));
+      if (cleaned && /[A-Za-z0-9\u4e00-\u9fff]/.test(cleaned)) {
+        blockWords.push(cleaned);
+      }
+    }
+    if (blockWords.length > 0) parts.push(blockWords.join(" "));
+  }
+  return parts;
+}
+
+async function tryInflateStream(rawBytes: Uint8Array): Promise<string | null> {
+  if (typeof DecompressionStream === "undefined") return null;
+  for (const fmt of ["deflate", "deflate-raw"] as const) {
+    try {
+      const ds = new DecompressionStream(fmt);
+      const writer = ds.writable.getWriter();
+      const writePromise = writer.write(rawBytes as BufferSource).then(() => writer.close());
+      const chunks: Uint8Array[] = [];
+      const reader = ds.readable.getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) chunks.push(value);
+      }
+      await writePromise;
+      const total = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+      const merged = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        merged.set(c, off);
+        off += c.byteLength;
+      }
+      return new TextDecoder("latin1").decode(merged);
+    } catch {
+      // try next deflate format
+    }
+  }
+  return null;
+}
+
+// shortcut: lightweight CSP-safe PDF extractor (handles uncompressed & FlateDecode streams via native DecompressionStream); scanned image-only PDFs fall back to user paste or Vision AI Assistant.
+async function parseLightweightPdf(
+  bytes: Uint8Array,
+  fileName: string,
+  startIndex: number,
+): Promise<ParseResult> {
   const latin = new TextDecoder("latin1").decode(bytes);
   if (/\/Encrypt\b/.test(latin)) {
     return {
@@ -219,19 +346,21 @@ function parseLightweightPdf(bytes: Uint8Array, fileName: string, startIndex: nu
     };
   }
 
-  const parts: string[] = [];
-  const textBlocks = latin.match(/BT[\s\S]{1,8000}?ET/g) ?? [];
-  for (const block of textBlocks) {
-    const strings = block.match(/\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g) ?? [];
-    for (const s of strings) {
-      const inner = s.replace(/^\(/, "").replace(/\)\s*Tj$/, "");
-      const cleaned = inner
-        .replace(/\\n/g, " ")
-        .replace(/\\r/g, " ")
-        .replace(/\\([()\\])/g, "$1")
-        .trim();
-      if (cleaned.length >= 2 && /[A-Za-z0-9\u4e00-\u9fff]/.test(cleaned)) {
-        parts.push(cleaned);
+  const parts = extractPdfTextOperators(latin);
+
+  // Also decompress FlateDecode PDF streams (covers the vast majority of modern exported PDFs)
+  const streamRegex = /stream\r?\n([\s\S]{1,180000}?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  let inflatedCount = 0;
+  while ((match = streamRegex.exec(latin)) !== null && inflatedCount < 24) {
+    const startIdx = match.index + match[0].indexOf("\n") + 1;
+    const rawStr = match[1];
+    const slice = bytes.subarray(startIdx, startIdx + rawStr.length);
+    if (slice.length >= 6 && slice[0] === 0x78) {
+      inflatedCount++;
+      const decoded = await tryInflateStream(slice);
+      if (decoded) {
+        parts.push(...extractPdfTextOperators(decoded));
       }
     }
   }
@@ -244,7 +373,7 @@ function parseLightweightPdf(bytes: Uint8Array, fileName: string, startIndex: nu
       citations: [],
       truncated: false,
       warning:
-        "Scanned or stream-compressed PDF detected — please paste key text excerpts directly into the prompt box for 100% accurate citations.",
+        "Scanned or custom-font PDF detected — paste key text excerpts directly or drop page screenshots into the AI Assistant.",
     };
   }
 
@@ -262,6 +391,7 @@ export async function parseUploadedFile(
 ): Promise<ParseResult> {
   const lower = file.name.toLowerCase();
   if (lower.endsWith(".docx")) return parseDocx(file.bytes, file.name, startIndex);
+  if (lower.endsWith(".xlsx")) return parseXlsx(file.bytes, file.name, startIndex);
   if (lower.endsWith(".pptx") || lower.endsWith(".potx")) {
     return parsePptx(file.bytes, file.name, startIndex);
   }

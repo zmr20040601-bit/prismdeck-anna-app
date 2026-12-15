@@ -5,11 +5,63 @@ import type { Deck, ThemeConfig } from "../domain/schema/deck";
 import type { HostPort } from "../ports/hostPort";
 import { sanitizeFilename, type ImageByteResolver } from "./pptxExporter";
 
-function renderSlideToCanvasPng(
+async function loadBitmapImage(dataUri: string): Promise<HTMLImageElement | null> {
+  if (typeof Image === "undefined") return null;
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error("img timeout")), 2500);
+      const img = new Image();
+      img.onload = () => {
+        window.clearTimeout(timer);
+        resolve(img);
+      };
+      img.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error("img load failed"));
+      };
+      img.src = dataUri;
+    });
+  } catch {
+    return null;
+  }
+}
+
+function drawImageCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius = 12,
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.clip();
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = w / Math.max(1, h);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
+  if (imgRatio > boxRatio) {
+    sw = img.naturalHeight * boxRatio;
+    sx = (img.naturalWidth - sw) / 2;
+  } else {
+    sh = img.naturalWidth / boxRatio;
+    sy = (img.naturalHeight - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  ctx.restore();
+}
+
+async function renderSlideToCanvasPng(
   deck: Deck,
   slideIndex: number,
   theme: ThemeConfig,
-): Uint8Array | null {
+  imageResolver?: ImageByteResolver,
+): Promise<Uint8Array | null> {
   if (
     typeof document === "undefined" ||
     (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent))
@@ -204,10 +256,20 @@ function renderSlideToCanvasPng(
         row.forEach((cell, ci) => ctx.fillText(cell.slice(0, 22), x + ci * cw + 12, ry + rh / 2 + 5));
       });
       ctx.restore();
+    } else if (box.kind === "image" && box.image && imageResolver) {
+      try {
+        const res = await imageResolver(box.image, slideIndex);
+        if (res?.dataUri) {
+          const bmp = await loadBitmapImage(res.dataUri);
+          if (bmp) drawImageCover(ctx, bmp, x, y, w, h, 12);
+        }
+      } catch {
+        // skip CORS-blocked image
+      }
     }
   }
 
-  // Also render freeform AI elements & user-inserted elements (shapes, text, charts)
+  // Also render freeform AI elements & user-inserted elements (shapes, text, charts, images)
   for (const el of slide.elements ?? []) {
     const x = el.x * pxPerIn;
     const y = el.y * pxPerIn;
@@ -287,6 +349,16 @@ function renderSlideToCanvasPng(
         ink: el.color ?? theme.ink,
         muted: theme.muted,
       });
+    } else if (el.kind === "image" && el.image && imageResolver) {
+      try {
+        const res = await imageResolver(el.image, slideIndex);
+        if (res?.dataUri) {
+          const bmp = await loadBitmapImage(res.dataUri);
+          if (bmp) drawImageCover(ctx, bmp, x, y, w, h, 12);
+        }
+      } catch {
+        // skip CORS-blocked image
+      }
     }
   }
 
@@ -302,10 +374,11 @@ export async function exportDeckToPngZip(
   host: HostPort,
   deck: Deck,
   theme: ThemeConfig,
+  imageResolver?: ImageByteResolver,
 ): Promise<void> {
   const zip = new JSZip();
   for (let i = 0; i < deck.slides.length; i++) {
-    const png = renderSlideToCanvasPng(deck, i, theme);
+    const png = await renderSlideToCanvasPng(deck, i, theme, imageResolver);
     if (png) {
       zip.file(`slide-${String(i + 1).padStart(2, "0")}.png`, png);
     }

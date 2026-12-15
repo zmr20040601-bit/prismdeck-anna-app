@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { deflateSync } from "node:zlib";
 import JSZip from "jszip";
 import {
   parseRawTextToCitations,
@@ -58,5 +59,35 @@ describe("client-side multi-format source & PPTX theme parser", () => {
     const res = await parseUploadedFile({ name: "scanned.pdf", bytes: junkPdf });
     expect(res.citations).toEqual([]);
     expect(res.warning).toBeTruthy();
+  });
+
+  it("parses real .xlsx workbooks (sharedStrings + sheet rows) and FlateDecode compressed .pdf streams", async () => {
+    const xlsxZip = new JSZip();
+    xlsxZip.file(
+      "xl/sharedStrings.xml",
+      `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Department</t></si><si><t>Q3_ROI</t></si><si><t>Engineering</t></si></sst>`,
+    );
+    xlsxZip.file(
+      "xl/worksheets/sheet1.xml",
+      `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>318</v></c></row></sheetData></worksheet>`,
+    );
+    const xlsxBytes = await xlsxZip.generateAsync({ type: "uint8array" });
+    const xlsxRes = await parseUploadedFile({ name: "finance.xlsx", bytes: xlsxBytes });
+    expect(xlsxRes.citations.length).toBeGreaterThanOrEqual(1);
+    expect(xlsxRes.citations[0].excerpt).toContain("Engineering");
+    expect(xlsxRes.citations[0].excerpt).toContain("318");
+
+    // Synthetic PDF with zlib-compressed FlateDecode stream containing TJ/Tj operators
+    const contentStream = Buffer.from(
+      "BT /F1 12 Tf [(Quarterly) -15 ( Growth) -10 ( reached 64% YoY across APAC)] TJ ET",
+      "latin1",
+    );
+    const compressed = deflateSync(contentStream);
+    const head = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n", "latin1");
+    const tail = Buffer.from("\nendstream\nendobj\n%%EOF", "latin1");
+    const pdfBytes = new Uint8Array(Buffer.concat([head, compressed, tail]));
+    const pdfRes = await parseUploadedFile({ name: "compressed-report.pdf", bytes: pdfBytes });
+    expect(pdfRes.citations.length).toBeGreaterThanOrEqual(1);
+    expect(pdfRes.citations[0].excerpt).toContain("64% YoY");
   });
 });

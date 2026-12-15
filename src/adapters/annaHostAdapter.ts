@@ -72,7 +72,7 @@ function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
       displayName,
       estimatedCu: Number(pricing.cuBySizeQuality?.["1024x768"]?.low ?? 1),
       sizeInput: "size",
-      defaultParams: { size: "1024x768", params: { quality: "low" } },
+      defaultParams: { size: "1024x768", quality: "low" },
     };
   }
   if (modelName.includes("nano-banana")) {
@@ -81,7 +81,7 @@ function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
       displayName,
       estimatedCu: Number(pricing.cuByResolution?.["0.5K"] ?? 12),
       sizeInput: "aspect_ratio",
-      defaultParams: { aspect_ratio: "16:9", params: { resolution: "0.5K", output_format: "png" } },
+      defaultParams: { size: "1024x768", resolution: "0.5K", output_format: "png" },
     };
   }
   return {
@@ -89,7 +89,7 @@ function parseLowestCostImageModel(rawModel: any): ImageCatalogModel {
     displayName,
     estimatedCu: Number(pricing.cuPerImage ?? 14),
     sizeInput,
-    defaultParams: sizeInput === "size" ? { size: "1024x768" } : { aspect_ratio: "16:9" },
+    defaultParams: { size: "1024x768" },
   };
 }
 
@@ -496,20 +496,50 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
     },
 
     async generateSlideImage({ deckId, slideId, prompt, model }) {
-      try {
+      const invokeImageGen = async (sizeOverride?: string) => {
         const reqArgs: Record<string, unknown> = {
           prompt,
           n: 1,
-          ...(model ? { model: model.modelName, ...model.defaultParams } : { size: "1024x768" }),
+          size: sizeOverride ?? String(model?.defaultParams?.size ?? "1024x768"),
+          ...(model?.modelName ? { modelPreferences: { hints: [{ name: model.modelName }] } } : {}),
+          ...(model?.defaultParams?.quality ? { quality: model.defaultParams.quality } : {}),
+          ...(model?.defaultParams?.resolution ? { resolution: model.defaultParams.resolution } : {}),
+          ...(model?.defaultParams?.output_format
+            ? { output_format: model.defaultParams.output_format }
+            : {}),
         };
-        const res = unwrapRpc<any>(await runtime.image.generate(reqArgs));
+        return unwrapRpc<any>(await runtime.image.generate(reqArgs));
+      };
+
+      try {
+        let res: any;
+        try {
+          res = await invokeImageGen();
+        } catch (firstErr) {
+          const norm = normalizeError(firstErr);
+          if (
+            norm.code === "IMAGE_SIZE_UNSUPPORTED" ||
+            /size|aspect|1024x768/i.test(norm.message)
+          ) {
+            res = await invokeImageGen("1024x1024");
+          } else {
+            throw norm;
+          }
+        }
         const first = res?.images?.[0];
         if (!first?.url) {
           throw new HostApiError("image_empty", "Image generator returned no image");
         }
         const transientUrl = String(first.url);
         const r2Key = first.r2_key ? String(first.r2_key) : undefined;
-        const quotaConsumed = Number(res.quota_used ?? res.usage?.quotaConsumed ?? model?.estimatedCu ?? 0);
+        const quotaConsumed = Number(
+          res.quota_used ??
+            res.quota_consumed ??
+            res.billedCostCU ??
+            res.usage?.quotaConsumed ??
+            model?.estimatedCu ??
+            0,
+        );
 
         // Persist immediately to durable APS files.* so decks never break after 7-day transient TTL
         try {
@@ -754,25 +784,39 @@ export function createAnnaHostAdapter(runtime: AnyRuntime): HostPort {
       if (!runtime.audio?.speak) {
         throw new HostApiError("not_implemented", "audio.speak is unavailable in this host.");
       }
-      try {
+      const invokeSpeak = async (delivery: "inline" | "url") => {
         const res = unwrapRpc<any>(
           await runtime.audio.speak({
             text: text.slice(0, 900),
             ...(language ? { language } : {}),
             format: "mp3",
-            delivery: "inline",
+            delivery,
           }),
         );
-        const audioUrl = res.audioBase64
-          ? `data:${res.mimeType || "audio/mpeg"};base64,${res.audioBase64}`
-          : String(res.url ?? "");
+        const b64 = res.audioBase64 ?? res.audio_base64;
+        const url = res.url ?? res.audioUrl ?? res.audio_url;
+        const audioUrl = b64
+          ? `data:${res.mimeType || res.mime_type || "audio/mpeg"};base64,${b64}`
+          : String(url ?? "");
         if (!audioUrl) throw new HostApiError("audio_empty", "No audio returned by host.");
         return {
           audioUrl,
           quotaConsumed: Number(res.billedCostCU ?? res.quota_consumed ?? 0),
         };
+      };
+      try {
+        return await invokeSpeak("inline");
       } catch (err) {
-        throw normalizeError(err);
+        const norm = normalizeError(err);
+        // Inline delivery is capped at 1MB; retry with presigned URL delivery on empty/size/provider errors
+        if (norm.code === "audio_empty" || /inline|too large|1\s*MB|url/i.test(norm.message)) {
+          try {
+            return await invokeSpeak("url");
+          } catch {
+            // fall through to original error
+          }
+        }
+        throw norm;
       }
     },
   };

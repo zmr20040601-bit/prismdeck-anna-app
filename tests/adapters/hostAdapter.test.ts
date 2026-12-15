@@ -328,4 +328,37 @@ describe("Anna Host API adapter & APS asset durability", () => {
       }),
     );
   });
+
+  it("speakText falls back from inline to url delivery when inline payload exceeds limit", async () => {
+    const speakMock = vi
+      .fn()
+      .mockRejectedValueOnce({ code: "AUDIO_PROVIDER_ERROR", message: "inline payload exceeds 1 MB" })
+      .mockResolvedValueOnce({
+        url: "https://r2.example/tts-slide1.mp3",
+        mimeType: "audio/mpeg",
+        billedCostCU: 1,
+      });
+    const fakeRuntime = {
+      theme: "light" as const,
+      locale: "zh-CN",
+      entryPayload: null,
+      onThemeChange: () => () => {},
+      onLocaleChange: () => () => {},
+      on: () => () => {},
+      window: { set_title: vi.fn(async () => ({})) },
+      llm: { complete: vi.fn(), stream: vi.fn(), catalog: vi.fn() },
+      web: {},
+      image: {},
+      storage: {},
+      files: {},
+      share: {},
+      audio: { speak: speakMock, transcribe: vi.fn() },
+    };
+    const host = createAnnaHostAdapter(fakeRuntime);
+    const res = await host.speakText({ text: "欢迎来到季度复盘汇报", language: "zh" });
+    expect(res.audioUrl).toBe("https://r2.example/tts-slide1.mp3");
+    expect(res.quotaConsumed).toBe(1);
+    expect(speakMock).toHaveBeenCalledTimes(2);
+    expect(speakMock.mock.calls[1][0]).toEqual(expect.objectContaining({ delivery: "url" }));
+  });
 });
